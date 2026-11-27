@@ -138,6 +138,38 @@ crashes <- crashes |>
     outcome            = if_else(valid_survival, outcome, NA_character_)
   )
 
+# --- Shared variables every question uses (do not redefine in own scripts) ---
+crashes <- crashes |>
+  mutate(
+    # Severity outcomes: NA when the occupant data is not usable
+    all_killed    = outcome == "No survivors",   # TRUE = no occupant survived
+    fatality_prop = 1 - survival_rate,           # share of occupants killed (0-1)
+    
+    # Eras used across the report
+    era = cut(year, breaks = c(-Inf, 1949, 1979, 2009, Inf),
+              labels = c("1918-1949", "1950-1979", "1980-2009", "2010-2026")),
+    
+    # Crash site without damage labels ("Substantial", "Destroyed", ...)
+    # or "None", which are not terrain; shorter names
+    crash_site_clean = if_else(
+      crash_site %in% c("Substantial", "Destroyed", "Destroyed, written off",
+                        "Substantial, repaired", "Minor",
+                        "Substantial, written off", "None"),
+      NA_character_, crash_site),
+    crash_site_clean = recode(crash_site_clean,
+                              "Airport (less than 10 km from airport)" = "Near airport",
+                              "Lake, Sea, Ocean, River"                = "Water",
+                              "Plain, Valley"                          = "Plain/valley"),
+    crash_site_clean = factor(crash_site_clean,
+                              levels = c("Near airport", "Plain/valley", "Water",
+                                         "Desert", "City", "Mountains"))
+  )
+
+# Check the new variables
+crashes |> count(crash_site, crash_site_clean)
+crashes |> count(era)
+range(crashes$fatality_prop, na.rm = TRUE)   # should be 0 to 1
+
 # Is missing occupant data concentrated in certain decades?
 crashes |>
   group_by(decade) |>
