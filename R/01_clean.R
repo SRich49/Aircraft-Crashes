@@ -129,6 +129,15 @@ crashes <- crashes |>
 
 crashes |> count(valid_survival)
 
+# Blank out survival measures where occupant data is missing or inconsistent,
+# so they can't be used by accident
+crashes <- crashes |>
+  mutate(
+    occupant_survivors = if_else(valid_survival, occupant_survivors, NA_real_),
+    survival_rate      = if_else(valid_survival, survival_rate, NA_real_),
+    outcome            = if_else(valid_survival, outcome, NA_character_)
+  )
+
 # Is missing occupant data concentrated in certain decades?
 crashes |>
   group_by(decade) |>
@@ -145,4 +154,5 @@ crashes |>
 
 # --- Save the cleaned data ---
 dir.create(here("data", "clean"), showWarnings = FALSE)
-write_csv(crashes, here("data", "clean", "crashes_clean.csv"))
+write_csv(crashes, here("data", "clean", "crashes_clean.csv"))   # readable anywhere
+write_rds(crashes, here("data", "clean", "crashes_clean.rds"))   # keeps R data types
