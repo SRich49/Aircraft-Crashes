@@ -15,13 +15,50 @@
 # Say "associated with" / "consistent with", never "safer", "riskier" or "caused".
 
 # Run once if needed:
-# install.packages(c("tidyverse", "here", "broom", "maps"))
+# install.packages(c("tidyverse", "here", "broom", "maps", "showtext"))
 
 library(tidyverse)
 library(here)
 library(broom)   # tidy model output (odds ratios with confidence intervals)
 
-theme_set(theme_minimal(base_size = 11))   # same plot style as the other scripts
+# -----------------------------------------------------------------------------
+# Slide style: colours and font of the group's slide template
+# -----------------------------------------------------------------------------
+navy  <- "#13394F"   # titles and text
+blue  <- "#3992C8"
+teal  <- "#5C8988"
+light <- "#C8EAFF"
+grid  <- "#A9CDE6"
+
+# Lexend Deca, the template's body font, downloaded from Google Fonts.
+# If showtext is not installed or there is no internet, R's default font is used.
+slide_font <- "sans"
+if (requireNamespace("showtext", quietly = TRUE)) {
+  font_ok <- tryCatch({ sysfonts::font_add_google("Lexend Deca", "Lexend Deca"); TRUE },
+                      error = function(e) FALSE)
+  if (font_ok) {
+    showtext::showtext_auto()
+    showtext::showtext_opts(dpi = 300)   # same resolution as ggsave below
+    slide_font <- "Lexend Deca"
+  }
+}
+
+# One theme for every figure: navy text, light blue grid lines, transparent
+# background so the figures sit directly on the slide background.
+theme_set(
+  theme_minimal(base_size = 10, base_family = slide_font) +
+    theme(text              = element_text(colour = navy),
+          axis.text         = element_text(colour = navy),
+          plot.title        = element_text(size = 11, hjust = 0.5),
+          plot.title.position = "plot",
+          panel.grid.major  = element_line(colour = grid, linewidth = 0.3),
+          panel.grid.minor  = element_blank(),
+          legend.position   = "bottom",
+          plot.background   = element_rect(fill = "transparent", colour = NA),
+          panel.background  = element_rect(fill = "transparent", colour = NA),
+          legend.background = element_rect(fill = "transparent", colour = NA))
+)
+label_size <- 10 / .pt   # data labels in 10 pt, like the slides
 
 dir.create(here("output", "figures"), recursive = TRUE, showWarnings = FALSE)
 dir.create(here("output", "tables"),  recursive = TRUE, showWarnings = FALSE)
@@ -100,22 +137,22 @@ write_csv(coverage_region, here("output", "tables", "q4_coverage_region.csv"))
 # Each 2 x 2 degree cell is coloured by the number of crashes in it.
 # The log scale stops the US from washing out every other area.
 # Coordinates are approximate (geocoded from place names): world scale only.
-world <- map_data("world")
+world <- map_data("world") |> filter(region != "Antarctica")
 
 p_map <- ggplot() +
   geom_polygon(data = world, aes(long, lat, group = group),
-               fill = "grey92", colour = "grey75", linewidth = 0.1) +
+               fill = "#F4FBFF", colour = "#9CC3DD", linewidth = 0.15) +
   geom_bin2d(data = q4_map, aes(longitude, latitude), binwidth = c(2, 2)) +
-  scale_fill_viridis_c(trans = "log10", name = "Crashes\n(log scale)") +
-  coord_quickmap(ylim = c(-58, 85)) +
-  labs(x = NULL, y = NULL,
-       title = "Recorded crash locations, 1918-2026",
-       subtitle = paste0("Crashes with coordinates, n = ",
-                         format(nrow(q4_map), big.mark = ","),
-                         "; 2 x 2 degree cells")) +
-  theme(panel.grid = element_blank(), axis.text = element_blank())
+  scale_fill_gradientn(colours = c("#9FD0EE", blue, navy), trans = "log10",
+                       breaks = c(1, 10, 100), name = "Crashes\nper cell") +
+  coord_quickmap(ylim = c(-56, 80), expand = FALSE) +
+  labs(x = NULL, y = NULL) +
+  theme_void(base_size = 10, base_family = slide_font) +
+  theme(text = element_text(colour = navy),
+        legend.position = c(0.07, 0.3),
+        plot.background = element_rect(fill = "transparent", colour = NA))
 p_map
-save_fig("map_locations", p_map, width = 8, height = 4.5)
+save_fig("map_locations", p_map, width = 8, height = 3.9)
 
 # Numbers behind the map. Counts reflect how much flying happened and how
 # complete the records are, not how risky a country is.
@@ -142,18 +179,26 @@ terrain_tbl
 write_csv(terrain_tbl, here("output", "tables", "q4_terrain_summary.csv"))
 
 # 4b. Angle 1 (bar chart): % of crashes with no survivors, by terrain
-p_terrain <- terrain_tbl |>
-  ggplot(aes(reorder(site, pct_no_survivors), pct_no_survivors)) +
-  geom_col(fill = "#3b6e8f") +
-  geom_text(aes(label = paste0(pct_no_survivors, "%  (n=",
-                               scales::comma(n), ")")),
-            hjust = -0.05, size = 3) +
-  coord_flip() +
-  scale_y_continuous(limits = c(0, 100), expand = expansion(mult = c(0, 0.02))) +
-  labs(x = "Crash site", y = "% of crashes with no survivors",
-       title = "Crashes with no survivors, by terrain")
+# Helper for the slide-style horizontal bar charts (terrain and region):
+# category labels include n, values printed at the end of each bar.
+pct_bar <- function(df, label_col, fill, y_title) {
+  df |>
+    mutate(lab = paste0(.data[[label_col]], " (n=", scales::comma(n), ")")) |>
+    ggplot(aes(pct_no_survivors, reorder(lab, pct_no_survivors))) +
+    geom_col(fill = fill, width = 0.69) +
+    geom_text(aes(label = paste0(pct_no_survivors, "%")), hjust = -0.25,
+              size = label_size, colour = navy, family = slide_font) +
+    scale_x_continuous(limits = c(0, 100), breaks = seq(0, 100, 25),
+                       labels = function(x) paste0(x, "%"),
+                       expand = expansion(mult = c(0, 0.02))) +
+    labs(x = "% of crashes with no survivors", y = y_title,
+         title = "% of crashes with no survivors") +
+    theme(panel.grid.major.y = element_blank())
+}
+
+p_terrain <- pct_bar(terrain_tbl, "site", blue, "Crash site")
 p_terrain
-save_fig("terrain_bar", p_terrain)
+save_fig("terrain_bar", p_terrain, width = 6, height = 3.75)
 
 # 4c. Angle 2 (100% stacked bar): the full outcome mix, not just one number
 p_terrain_mix <- q4 |>
@@ -164,9 +209,9 @@ p_terrain_mix <- q4 |>
   ggplot(aes(x = site, fill = outcome)) +
   geom_bar(position = "fill") +
   scale_y_continuous(labels = scales::percent) +
-  scale_fill_manual(values = c("No fatalities"  = "#9cc3d5",
-                               "Some survivors" = "#f2c14e",
-                               "No survivors"   = "#b23a48")) +
+  scale_fill_manual(values = c("No fatalities"  = teal,
+                               "Some survivors" = blue,
+                               "No survivors"   = navy)) +
   labs(x = "Crash site", y = "Share of crashes", fill = "Outcome",
        title = "Crash outcome by terrain")
 p_terrain_mix
@@ -177,7 +222,7 @@ save_fig("terrain_stacked", p_terrain_mix)
 p_terrain_hist <- q4 |>
   filter(!is.na(site)) |>
   ggplot(aes(fatality_prop)) +
-  geom_histogram(binwidth = 0.1, boundary = 0, fill = "#3b6e8f") +
+  geom_histogram(binwidth = 0.1, boundary = 0, fill = blue) +
   facet_wrap(~ site, scales = "free_y") +
   scale_x_continuous(labels = scales::percent) +
   labs(x = "Share of occupants killed", y = "Crashes",
@@ -211,23 +256,11 @@ write_csv(region_tbl, here("output", "tables", "q4_region_summary.csv"))
 # Bar chart in the same design as the terrain chart, so they can be compared.
 # "Open ocean (World)" is shown in a different colour because it is really a
 # terrain group rather than a continent.
-p_region <- region_tbl |>
-  mutate(is_ocean = region_q4 == "Open ocean (World)") |>
-  ggplot(aes(reorder(region_q4, pct_no_survivors), pct_no_survivors,
-             fill = is_ocean)) +
-  geom_col() +
-  geom_text(aes(label = paste0(pct_no_survivors, "%  (n=",
-                               scales::comma(n), ")")),
-            hjust = -0.05, size = 3) +
-  coord_flip() +
-  scale_fill_manual(values = c(`FALSE` = "#3b6e8f", `TRUE` = "grey60"),
-                    guide = "none") +
-  scale_y_continuous(limits = c(0, 100), expand = expansion(mult = c(0, 0.02))) +
-  labs(x = "Region", y = "% of crashes with no survivors",
-       title = "Crashes with no survivors, by region",
-       caption = "Antarctica (30 crashes) left out; Russia & CIS and Middle East have no usable rows.")
+# Antarctica (30 crashes) is left out; Russia & CIS and Middle East have no
+# usable rows. Put this in a footnote on the slide / in the report.
+p_region <- pct_bar(region_tbl, "region_q4", teal, "Region")
 p_region
-save_fig("region_bar", p_region)
+save_fig("region_bar", p_region, width = 6, height = 3.75)
 
 # Chi-square for region, excluding the ocean group so this is continents only
 q4_cont <- q4_region |> filter(region_q4 != "Open ocean (World)")
@@ -249,8 +282,10 @@ p_heat <- q4_cont |>
   filter(n >= 20) |>
   ggplot(aes(region_q4, site, fill = pct)) +
   geom_tile(colour = "white") +
-  geom_text(aes(label = paste0(round(pct), "%\nn=", n)), size = 2.6) +
-  scale_fill_gradient(low = "#f7f4ee", high = "#b23a48", limits = c(0, 100),
+  geom_text(aes(label = paste0(round(pct), "%\nn=", n),
+                colour = pct >= 55), size = 2.6, family = slide_font, show.legend = FALSE) +
+  scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = navy)) +
+  scale_fill_gradient(low = "#E8F5FF", high = navy, limits = c(0, 100),
                       name = "% no\nsurvivors") +
   labs(x = "Region", y = "Crash site",
        title = "Crashes with no survivors, by terrain and region",
@@ -299,13 +334,30 @@ p_or <- or_tbl |>
   ggplot(aes(estimate, reorder(label, estimate))) +
   geom_vline(xintercept = 1, linetype = "dashed", colour = "grey50") +
   geom_errorbar(aes(xmin = conf.low, xmax = conf.high), width = 0.2, orientation = "y") +
-  geom_point(size = 2, colour = "#b23a48") +
+  geom_point(size = 2, colour = navy) +
   scale_x_log10() +
   facet_wrap(~ group, ncol = 1, scales = "free_y") +
   labs(x = "Odds ratio for no survivors (log scale, 95% CI)", y = NULL,
        title = "Terrain and region, with era and flight type held constant")
 p_or
-save_fig("model_odds_ratios", p_or, width = 7, height = 5)
+save_fig("model_odds_ratios_ci", p_or, width = 7, height = 5)   # for the report
+
+# Slide version: terrain odds ratios as bars (as on the model slide)
+p_or_bar <- or_tbl |>
+  filter(str_detect(term, "^site")) |>
+  mutate(label = str_remove(term, "^site")) |>
+  ggplot(aes(estimate, reorder(label, estimate))) +
+  geom_col(fill = navy, width = 0.69) +
+  geom_text(aes(label = paste0(format(round(estimate, 1), nsmall = 1), "x")),
+            hjust = -0.25, size = label_size, colour = navy, family = slide_font) +
+  scale_x_continuous(limits = c(0, 10), breaks = seq(0, 10, 2),
+                     labels = function(x) paste0(x, "x"),
+                     expand = expansion(mult = c(0, 0.02))) +
+  labs(x = "Odds ratio (1x = same odds as near airport)", y = "Crash site",
+       title = "Odds of no survivors vs. near airport") +
+  theme(panel.grid.major.y = element_blank())
+p_or_bar
+save_fig("model_odds_ratios", p_or_bar, width = 5.9, height = 3.75)
 
 # =============================================================================
 # 8. Link to the main question: did the terrain mix change over time,
@@ -314,14 +366,26 @@ save_fig("model_odds_ratios", p_or, width = 7, height = 5)
 q4_t <- q4 |> filter(!is.na(site), decade >= 1920, decade <= 2010)
 
 # 8a. Crash-site mix by decade (100% stacked bar)
-p_mix <- ggplot(q4_t, aes(factor(decade), fill = site)) +
-  geom_bar(position = "fill") +
-  scale_y_continuous(labels = scales::percent) +
-  scale_fill_brewer(palette = "Set2") +
-  labs(x = "Decade", y = "Share of crashes", fill = "Crash site",
-       title = "Where crashes happened, by decade")
+#     Three groups, as on the slide: near airport, mountains, everything else.
+p_mix <- q4_t |>
+  mutate(site3 = case_when(site == "Near airport" ~ "Near airport",
+                           site == "Mountains"    ~ "Mountains",
+                           TRUE                   ~ "Other terrain"),
+         site3 = factor(site3, levels = c("Mountains", "Other terrain", "Near airport"))) |>
+  ggplot(aes(factor(decade), fill = site3)) +
+  geom_bar(position = "fill", width = 0.77) +
+  scale_x_discrete(labels = function(x) paste0(x, "s")) +
+  scale_y_continuous(labels = scales::percent, breaks = seq(0, 1, 0.1),
+                     expand = expansion(mult = c(0, 0.01))) +
+  scale_fill_manual(values = c("Near airport" = blue, "Other terrain" = light,
+                               "Mountains" = navy),
+                    breaks = c("Near airport", "Other terrain", "Mountains")) +
+  labs(x = "Decade", y = "Share of crashes", fill = NULL,
+       title = "Where crashes happened") +
+  theme(panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(size = 8))
 p_mix
-save_fig("site_mix_by_decade", p_mix)
+save_fig("site_mix_by_decade", p_mix, width = 4.65, height = 3.6)
 
 # 8b. % no survivors within each terrain, by decade (line chart).
 #     Points with fewer than 30 crashes are dropped. If the mix in 8a changes
@@ -335,7 +399,9 @@ site_trend <- q4_t |>
 p_trend <- ggplot(site_trend, aes(decade, pct, colour = site)) +
   geom_line() +
   geom_point() +
-  scale_colour_brewer(palette = "Set2") +
+  scale_colour_manual(values = c("Near airport" = blue, "Plain/valley" = "#A5A284",
+                                 "Water" = teal, "Desert" = "#D6B25E",
+                                 "City" = "#B23A48", "Mountains" = navy)) +
   scale_x_continuous(breaks = seq(1920, 2010, 10)) +
   scale_y_continuous(limits = c(0, 100)) +
   labs(x = "Decade", y = "% of crashes with no survivors", colour = "Crash site",
@@ -373,12 +439,18 @@ mix_compare <- bind_rows(actual, adjusted) |> mutate(pct = round(pct))
 mix_compare |> pivot_wider(names_from = series, values_from = pct)
 write_csv(mix_compare, here("output", "tables", "q4_mix_adjusted.csv"))
 
-p_adjusted <- ggplot(mix_compare, aes(decade, pct, linetype = series)) +
-  geom_line() +
-  geom_point() +
-  scale_x_continuous(breaks = seq(1950, 2010, 10)) +
-  labs(x = "Decade", y = "% of crashes with no survivors", linetype = NULL,
-       title = "Actual vs. terrain-mix-adjusted share of crashes with no survivors") +
-  theme(legend.position = "bottom")
+p_adjusted <- mix_compare |>
+  mutate(series = factor(series, levels = c("Actual", "1950s terrain mix held fixed"))) |>
+  ggplot(aes(decade, pct, colour = series)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  scale_colour_manual(values = c("Actual" = navy, "1950s terrain mix held fixed" = blue)) +
+  scale_x_continuous(breaks = seq(1950, 2010, 10), labels = function(x) paste0(x, "s")) +
+  scale_y_continuous(limits = c(35, 60), breaks = seq(35, 60, 5),
+                     labels = function(x) paste0(x, "%")) +
+  labs(x = "Decade", y = "% of crashes with no survivors", colour = NULL,
+       title = "% of crashes with no survivors") +
+  theme(axis.text.x = element_text(size = 8)) +
+  guides(colour = guide_legend(ncol = 1))
 p_adjusted
-save_fig("mix_adjusted", p_adjusted)
+save_fig("mix_adjusted", p_adjusted, width = 4.5, height = 3.6)
