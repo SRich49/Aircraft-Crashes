@@ -29,7 +29,7 @@ dir.create(here("output", "tables"),  recursive = TRUE, showWarnings = FALSE)
 # Small helper so every figure is saved the same way
 save_fig <- function(name, plot, width = 7, height = 4.5) {
   ggsave(here("output", "figures", paste0("q4_", name, ".png")),
-         plot, width = width, height = height, dpi = 300, bg = "white")
+         plot, width = width, height = height, dpi = 300, bg = "transparent")
 }
 
 # =============================================================================
