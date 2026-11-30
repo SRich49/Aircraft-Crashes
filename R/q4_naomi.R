@@ -254,8 +254,7 @@ region_tbl
 write_csv(region_tbl, here("output", "tables", "q4_region_summary.csv"))
 
 # Bar chart in the same design as the terrain chart, so they can be compared.
-# "Open ocean (World)" is shown in a different colour because it is really a
-# terrain group rather than a continent.
+# "Open ocean (World)" is really a terrain group rather than a continent.
 # Antarctica (30 crashes) is left out; Russia & CIS and Middle East have no
 # usable rows. Put this in a footnote on the slide / in the report.
 p_region <- pct_bar(region_tbl, "region_q4", teal, "Region")
@@ -387,6 +386,15 @@ p_mix <- q4_t |>
 p_mix
 save_fig("site_mix_by_decade", p_mix, width = 4.65, height = 3.6)
 
+# Share of each crash site by decade (numbers behind p_mix; used on the slides)
+site_mix_tbl <- q4_t |>
+  count(decade, site) |>
+  group_by(decade) |>
+  mutate(pct = round(n / sum(n) * 100)) |>
+  ungroup()
+site_mix_tbl |> filter(site == "Near airport")   # 30% in the 1940s, 58% in the 2010s
+write_csv(site_mix_tbl, here("output", "tables", "q4_site_mix_by_decade.csv"))
+
 # 8b. % no survivors within each terrain, by decade (line chart).
 #     Points with fewer than 30 crashes are dropped. If the mix in 8a changes
 #     while these lines stay flat, the overall change comes from WHERE crashes
@@ -395,6 +403,7 @@ site_trend <- q4_t |>
   group_by(decade, site) |>
   summarise(pct = mean(all_killed) * 100, n = n(), .groups = "drop") |>
   filter(n >= 30)
+write_csv(site_trend, here("output", "tables", "q4_site_trend_by_decade.csv"))
 
 p_trend <- ggplot(site_trend, aes(decade, pct, colour = site)) +
   geom_line() +
