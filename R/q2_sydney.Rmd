@@ -1,7 +1,7 @@
 ---
 title: "Q2: Aircraft Age and Crash Severity"
 author: "Sydney"
-date: "`r Sys.Date()`"
+date: "`Dec 1, 2026`"
 output:
   html_document:
     toc: true
@@ -24,11 +24,14 @@ knitr::opts_chunk$set(
 
 ## Research Objective
 
-**Question:** Are crashes of older aircraft more deadly, and if the raw pattern says otherwise, does era explain it?
+**Question:** 
+Are crashes of older aircraft more deadly,and does the era explain the pattern?
 
-* **Idea:** Common intuition suggests older airframes might be less reliable or structurally weaker, making their crashes more deadly.
-* **What we want to find out:** Whether the raw relationship between aircraft age and crash severity holds once historical **era** and **flight type** are held constant (a classic confounding check).
-* **Reading rule:** Because the dataset contains only recorded crashes—never total flights or flight hours—every finding describes survivability *given a crash*, never whether older aircraft are "safer" or "riskier" to fly.
+**Reasoning:**
+You would think that older airplanes would be more susceptible to severe crashes, making their crashes more deadly. However, we want to see if that is actually the case or if that can be explained by era of aircraft.
+
+**Data Caveat:**
+Because the dataset contains only recorded crashes and never total flights or flight hours, every finding describes survivability given a crash, rather than whether older aircraft are "safer" or "riskier" to fly.
 
 ---
 
@@ -67,7 +70,7 @@ if (file.exists("data/master.rds")) {
 }
 ```
 
-### Question-Specific Filtering & Step 1: Coverage Check
+###1: Coverage Check
 
 Before modeling severity, we restrict to rows with usable occupant counts (`severity_ok == TRUE`, $n = 23,970$) and verify how often plausible aircraft ages (`0–80` years) are recorded in each era.
 
@@ -107,7 +110,8 @@ q2_pre1950_check <- q2_all %>%
 print(q2_pre1950_check)
 ```
 
-**Narrative Note (Coverage & Scope):** Valid aircraft age (`0–80` years) is known for **60%** of pre-1950 crashes with usable occupant counts (`4,264 / 7,090`), rising to **87%** in `1950–1979` (`6,738 / 7,776`) and **98%** in both `1980–2009` (`6,839 / 7,001`) and `2010–2026` (`2,051 / 2,103`). Because **88%** (`3,759 / 4,264`) of recorded pre-1950 aircraft were five years old or younger—leaving almost no age variation—we keep pre-1950 rows only for this coverage check and focus the main analysis on **1950–2026** ($n = 15,628$).
+**Coverage and Scope:** 
+Valid aircraft age (`0–80` years) is known for 60% of pre-1950 crashes with usable occupant counts (`4,264 / 7,090`), rising to 87% in `1950–1979` (`6,738 / 7,776`) and 98% in both `1980–2009` (`6,839 / 7,001`) and `2010–2026` (`2,051 / 2,103`). Because 88% (`3,759 / 4,264`) of recorded pre-1950 aircraft were five years old or younger, illustrating limit in age variation, we kept the pre-1950 rows only for the above coverage check and chose to focus the main analysis on 1950–2026 ($n = 15,628$), where more data was available.
 
 ```{r prep-main-sample}
 # Main analysis sample: 1950 onward with non-missing aircraft_age (n = 15,628)
@@ -127,7 +131,7 @@ cat("Main Q2 analysis sample (1950+, n):", nrow(q2), "\n")
 
 ---
 
-## 2. Step 2: Distribution of Aircraft Age (1950–2026)
+###2: Distribution of Aircraft Age
 
 ```{r age-histogram}
 # Summary statistics for aircraft age in the main 1950-2026 sample
@@ -165,11 +169,12 @@ p_hist
 ggsave("output/figures/q2_age_histogram.png", p_hist, width = 7, height = 4.5, dpi = 300)
 ```
 
-**Narrative Note (Age Distribution):** Within `1950–2026`, aircraft age at crash is right-skewed with a **median of 15 years** (IQR `7–25` years, mean `17.2` years) and a tail extending up to `79` years.
+**Age Distribution:** 
+Within `1950–2026`, aircraft age at crash is right-skewed with a median of 15 years (IQR `7–25` years, mean `17.2` years) and a tail extending up to `79` years.
 
 ---
 
-## 3. Step 3: Raw Relationship Between Aircraft Age and Severity
+##3: Raw Relationship Between Aircraft Age and Severity
 
 ```{r raw-relationship}
 # Compute % crashes with no survivors and mean share killed by age_bin
@@ -211,11 +216,12 @@ p_bar
 ggsave("output/figures/q2_raw_age_bar.png", p_bar, width = 7, height = 4.5, dpi = 300)
 ```
 
-**Narrative Note (Raw Pattern):** Contrary to common expectation, the raw pattern shows that crashes of older aircraft were *less* likely to kill everyone aboard. The share of crashes with no survivors declines steadily from **50%** (`n = 3,035`) for aircraft aged `0–5` years down to **41%** (`n = 2,506`) for aircraft aged `31+` years, while the mean share of occupants killed drops similarly from `0.61` to `0.48`.
+**Raw Pattern:** 
+The raw pattern shows crashes of older aircraft were less likely to kill everyone aboard. The share of crashes with no survivors declines consistently from 50% (`n = 3,035`) for aircraft aged `0–5` years down to 41% (`n = 2,506`) for aircraft aged `31+` years, while the mean share of occupants killed drops similarly from `0.61` to `0.48`.
 
 ---
 
-## 4. Step 4: Checking the Confounder (Crash Era)
+##4: Analyzing by Crash Era
 
 ```{r confounder-check}
 # Compare median aircraft age and severity across eras
@@ -253,11 +259,12 @@ p_box
 ggsave("output/figures/q2_age_by_era_boxplot.png", p_box, width = 7, height = 4.5, dpi = 300)
 ```
 
-**Narrative Note (Confounder):** Crash era strongly confounds the raw relationship. Aircraft age correlates positively with crash year ($r = 0.53, 95\%	ext{ CI: } 0.52	ext{–}0.54, p < 0.001$), with median age at crash more than tripling from **9 years** in `1950–1979` to **18 years** in `1980–2009` and **31 years** in `2010–2026`. Because crashes overall became more survivable in recent eras (`47%` no survivors in `1950–1979` vs. `41%` in `2010–2026`), older aircraft appear more survivable in pooled data partly because they disproportionately crashed in later decades.
+**Crash Era as a Confounder:**
+Crash era strongly confounds the raw relationship. Aircraft age correlates positively with crash year ($r = 0.53, 95\%	ext{ CI: } 0.52	ext{–}0.54, p < 0.001$), with median age at crash more than tripling from 9 years in `1950–1979` to 18 years in `1980–2009` and 31 years in `2010–2026`. Because crashes overall became more survivable in recent eras (`47%` no survivors in `1950–1979` vs. `41%` in `2010–2026`), older aircraft appear more survivable in pooled data partly because they disproportionately crashed in later decades.
 
 ---
 
-## 5. Step 5: Within-Era Stratification
+##5: Within-Era Stratification
 
 ```{r era-stratification}
 # Stratify by era and age_bin; retain cells with n >= 100 for plotting/interpretation
@@ -327,11 +334,12 @@ p_strat_prop
 ggsave("output/figures/q2_era_stratified_prop_line.png", p_strat_prop, width = 7, height = 4.5, dpi = 300)
 ```
 
-**Narrative Note (Within-Era Comparison):** Every cell exceeds $n = 100$. Within `1950–1979` (`50%` down to `36%`) and `1980–2009` (`52%` down to `39%`), older aircraft still had lower all-fatal crash rates. In the modern `2010–2026` era, however, the downward gradient disappears and reverses at the upper tail (`38%` for `0–5` years vs. `45%` for `31+` years), matching the same pattern when measured by mean share of occupants killed.
+**Within-Era Exploration:**
+Every cell exceeds $n = 100$. Within `1950–1979` (`50%` down to `36%`) and `1980–2009` (`52%` down to `39%`), older aircraft still had lower all-fatal crash rates. In the modern `2010–2026` era, however, the downward gradient disappears and reverses at the upper tail (`38%` for `0–5` years vs. `45%` for `31+` years), matching the same pattern when measured by mean share of occupants killed.
 
 ---
 
-## 6. Step 6: Logistic Regression Models (Unadjusted vs. Adjusted)
+##6: Logistic Regression Models (Unadjusted vs. Adjusted)
 
 ```{r logistic-models}
 # Model A: Unadjusted effect of age (scaled per +10 years)
@@ -358,11 +366,12 @@ write_csv(mA_tidy, "output/tables/q2_modelA_odds_ratios.csv")
 write_csv(mB_tidy, "output/tables/q2_modelB_odds_ratios.csv")
 ```
 
-**Narrative Note (Regression Models):** In Model A ($n = 15,628$), each additional 10 years of aircraft age is associated with **10% lower odds** of no survivors ($	ext{OR} = 0.90, 95\%	ext{ CI: } 0.88	ext{–}0.92, p < 0.001$). After holding both era and flight category constant in Model B ($n = 15,620$; 8 rows missing `flight_type_grp` dropped), the odds ratio edges slightly further from 1 to **0.88** ($95\%	ext{ CI: } 0.85	ext{–}0.90, p < 0.001$), reflecting differences across flight categories (such as lower all-fatal odds for scheduled passenger flights compared with private or aerial work flights).
+**Regression Model:**
+In Model A ($n = 15,628$), each additional 10 years of aircraft age is associated with 10% lower odds of no survivors ($	ext{OR} = 0.90, 95\%	ext{ CI: } 0.88	ext{–}0.92, p < 0.001$). After holding both era and flight category constant in Model B ($n = 15,620$; 8 rows missing `flight_type_grp` dropped), the odds ratio moves slightly further from 1 to 0.88 ($95\%	ext{ CI: } 0.85	ext{–}0.90, p < 0.001$), reflecting differences across flight categories (such as lower all-fatal odds for scheduled passenger flights compared with private or aerial work flights).
 
 ---
 
-## 7. Link to the Main Question (Decade Trend & Synthesis)
+##7: Link back to the Main Question
 
 ```{r link-to-main-question}
 # Median aircraft age and severity by decade (1950s-2020s)
@@ -403,8 +412,12 @@ p_decade
 ggsave("output/figures/q2_median_age_decade.png", p_decade, width = 7, height = 4.5, dpi = 300)
 ```
 
-### Summary & Interpretation
+###Summary & Interpretation
 
-* **Answer to Q2:** **No**—crashes of older aircraft are not deadlier. Given a crash, each additional 10 years of aircraft age is associated with **12% lower odds** of zero survivors after controlling for era and flight type ($	ext{OR} = 0.88$), although that downward gradient disappears in the modern `2010–2026` era (`45%` no survivors for `31+` years vs. `38%` for `0–5` years).
-* **Link to the main question:** Across decades, the median age of crashed aircraft rose steadily from **7 years** in the 1950s to **30 years** in the 2010s (`36` years in the 2020s). Because older aircraft are no deadlier within modern eras, fleet aging does **not** explain the post-1980s improvement in crash survivability.
-* **Limitations:** These results measure survivability *given a crash*, not flight risk per hour, and likely reflect survivor bias (well-maintained commercial airframes remain in service longer than poorly performing designs).
+The answer to question 2 is no; crashes of older aircraft are not deadlier. Given a crash, each additional 10 years of aircraft age is associated with 12% lower odds of zero survivors after controlling for era and flight type ($	ext{OR} = 0.88$), although that downward gradient disappears in the modern `2010–2026` era (`45%` no survivors for `31+` years vs. `38%` for `0–5` years).
+
+**Connection to the overall question:**
+Across decades, the median age of crashed aircraft rose steadily from 7 years in the 1950s to 30 years in the 2010s (`36` years in the 2020s). Because older aircraft are no deadlier within modern eras, fleet aging does not explain the post-1980s improvement in crash survivability.
+
+**Limitations:**
+These results measure survivability given a crash, not flight risk per hour, and likely reflect survivor bias (well-maintained commercial airframes remain in service longer than poorly performing designs).
