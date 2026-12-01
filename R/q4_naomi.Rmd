@@ -1,29 +1,47 @@
-# q4_naomi.R
-# Q4: Where do recorded crashes occur, and how does severity differ by
-#     region and terrain?
-#
-# Link to the main question ("Have plane crashes become more survivable over
-# time, and what explains the change?"): Q4 tests whether a shift in WHERE
-# crashes happen (more near airports, fewer in mountains) helps explain the
-# change in survivability.
-#
-# Input:  data/clean/crashes_clean.rds (built by R/01_clean.R, never edited here)
-# Output: figures in output/figures/q4_*.png, tables in output/tables/q4_*.csv
-#
-# Wording rule for the report: the data contains only crashes, never the number
-# of flights. Everything below describes severity GIVEN that a crash happened.
-# Say "associated with" / "consistent with", never "safer", "riskier" or "caused".
+---
+title: "Q4: Where do recorded crashes occur, and how does severity differ by region and terrain?"
+author: "Naomi Woerner"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+---
 
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.align = "center")
+```
+
+**Question:** Where do recorded crashes occur, and how does severity differ by
+region and terrain?
+
+**Link to the main question** ("Have plane crashes become more survivable over
+time, and what explains the change?"): Q4 tests whether a shift in WHERE
+crashes happen (more near airports, fewer in mountains) helps explain the
+change in survivability.
+
+- **Input:** `data/clean/crashes_clean.rds` (built by `R/01_clean.R`, never edited here)
+- **Output:** figures in `output/figures/q4_*.png`, tables in `output/tables/q4_*.csv`
+
+**Wording rule for the report:** the data contains only crashes, never the number
+of flights. Everything below describes severity given that a crash happened. Therefore, data can not claim that flights have become safer, only that crashes became more survivable.
+
+```{r packages}
 # Run once if needed:
 # install.packages(c("tidyverse", "here", "broom", "maps", "showtext"))
 
 library(tidyverse)
 library(here)
 library(broom)   # tidy model output (odds ratios with confidence intervals)
+```
 
-# -----------------------------------------------------------------------------
-# Slide style: colours and font of the group's slide template
-# -----------------------------------------------------------------------------
+# Slide style
+
+Colors and font of the group's slide template. One theme for every figure:
+navy text, light blue grid lines, transparent background so the figures sit
+directly on the slide background.
+
+```{r style}
 navy  <- "#13394F"   # titles and text
 blue  <- "#3992C8"
 teal  <- "#5C8988"
@@ -43,8 +61,6 @@ if (requireNamespace("showtext", quietly = TRUE)) {
   }
 }
 
-# One theme for every figure: navy text, light blue grid lines, transparent
-# background so the figures sit directly on the slide background.
 theme_set(
   theme_minimal(base_size = 10, base_family = slide_font) +
     theme(text              = element_text(colour = navy),
@@ -68,20 +84,25 @@ save_fig <- function(name, plot, width = 7, height = 4.5) {
   ggsave(here("output", "figures", paste0("q4_", name, ".png")),
          plot, width = width, height = height, dpi = 300, bg = "transparent")
 }
+```
 
-# =============================================================================
-# 1. Read the data and build the Q4 variables (in our own copy only)
-# =============================================================================
+# 1. Read the data and build the Q4 variables
+
+Shared variables (`all_killed`, `fatality_prop`, `era`, `crash_site_clean`) come
+from `R/01_clean.R`. Only the Q4-specific region decision is made here, in our
+own copy:
+
+- **Region "World":** reading the narratives shows these are crashes over open
+  ocean or international waters (Pacific Ocean, North Sea, Gulf of Mexico, ...).
+  571 of 579 have crash site = water, and none have coordinates. They are kept
+  as their own labelled group, "Open ocean (World)", instead of being hidden
+  inside "Other".
+
+```{r data}
 crashes <- read_rds(here("data", "clean", "crashes_clean.rds"))
 
-# Shared variables (all_killed, fatality_prop, era, crash_site_clean) come
-# from R/01_clean.R. Only the Q4-specific region decision is made here.
-
-# Region "World": reading the narratives shows these are crashes over open
-# ocean or international waters (Pacific Ocean, North Sea, Gulf of Mexico, ...).
-# 571 of 579 have crash_site = water, and none have coordinates.
-# Decision: keep them as their own labelled group, "Open ocean (World)",
-# instead of hiding them inside "Other".
+# A sample of the "World" narratives (set.seed so the same rows show every time)
+set.seed(1)
 crashes |>
   filter(region == "World") |>
   slice_sample(n = 10) |>
@@ -93,30 +114,36 @@ q4_all <- crashes |>
     # Region: start from the shared region_grp, but pull "World" back out
     region_q4 = if_else(region %in% "World", "Open ocean (World)", region_grp)
   )
+```
 
+Two working data frames: `q4_map` holds every crash with coordinates (severity
+is not needed for the map), and `q4` holds every crash usable for severity
+(`valid_survival == TRUE`).
 
-# Two working data frames:
-#   q4_map: every crash with coordinates (severity not needed for the map)
-#   q4:     every crash usable for severity (valid_survival == TRUE)
+```{r subsets}
 q4_map <- q4_all |> filter(!is.na(latitude), !is.na(longitude))
 q4     <- q4_all |> filter(valid_survival)
 
+# Rows used (report these numbers)
 c(all = nrow(q4_all), with_coordinates = nrow(q4_map), severity = nrow(q4))
+```
 
-# Regions with fewer than 50 severity rows are too small to compare.
-# After pulling out "World", "Other" holds Antarctica, Russia & CIS and Middle
-# East. Only Antarctica has usable severity rows (30), so "Other" drops out
-# here. Mention this in a footnote in the report.
+Regions with fewer than 50 severity rows are too small to compare. After
+pulling out "World", "Other" now only holds Antarctica, Russia & CIS and Middle East.
+Only Antarctica has usable severity rows (30), so "Other" drops out here.
+
+```{r small-regions}
 small_regions <- q4 |> count(region_q4) |> filter(n < 50) |> pull(region_q4)
 q4 |> filter(region_q4 %in% small_regions) |> count(region)
 
 q4_region <- q4 |> filter(!is.na(region_q4), !region_q4 %in% small_regions)
+```
 
-# =============================================================================
 # 2. Coordinate coverage: is the map representative?
-# =============================================================================
-# If coordinates are missing more often in some eras or regions, the map
-# under-shows those crashes.
+
+The map can only show crashes with coordinates. If coordinates are missing more often in some eras or regions, those crashes are under represented on the map.
+
+```{r coverage}
 coverage_era <- q4_all |>
   group_by(era) |>
   summarise(n = n(), pct_with_coords = round(mean(!is.na(latitude)) * 100))
@@ -130,13 +157,15 @@ coverage_era
 coverage_region
 write_csv(coverage_era,    here("output", "tables", "q4_coverage_era.csv"))
 write_csv(coverage_region, here("output", "tables", "q4_coverage_region.csv"))
+```
 
-# =============================================================================
-# 3. Where are recorded crashes? (Figure type: map / 2-D binned heatmap)
-# =============================================================================
-# Each 2 x 2 degree cell is coloured by the number of crashes in it.
-# The log scale stops the US from washing out every other area.
-# Coordinates are approximate (geocoded from place names): world scale only.
+# 3. Where are recorded crashes? (map)
+
+Each 2 x 2 degree cell is colored by the number of crashes in it. The log
+scale stops the US from washing out every other area. Coordinates are
+approximate (geocoded from place names), so the map is read at world scale only.
+
+```{r map, fig.width = 8, fig.height = 3.9}
 world <- map_data("world") |> filter(region != "Antarctica")
 
 p_map <- ggplot() +
@@ -153,9 +182,11 @@ p_map <- ggplot() +
         plot.background = element_rect(fill = "transparent", colour = NA))
 p_map
 save_fig("map_locations", p_map, width = 8, height = 3.9)
+```
 
-# Numbers behind the map. Counts reflect how much flying happened and how
-# complete the records are, not how risky a country is.
+These are the countries with the most recorded crashes. A country can have many crashes because it has a lot of air traffic or keeps good records, not because flying there is more dangerous.
+
+```{r top-countries}
 top_countries <- q4_all |>
   filter(!is.na(country), country != "World") |>
   count(country, sort = TRUE) |>
@@ -163,12 +194,13 @@ top_countries <- q4_all |>
   slice_head(n = 10)
 top_countries
 write_csv(top_countries, here("output", "tables", "q4_top10_countries.csv"))
+```
 
-# =============================================================================
-# 4. Severity by terrain -- the main association, examined from several angles
-# =============================================================================
+# 4. Severity by terrain, examined from several angles
 
-# 4a. Summary table
+## 4a. Summary table
+
+```{r terrain-summary}
 terrain_tbl <- q4 |>
   filter(!is.na(site)) |>
   group_by(site) |>
@@ -177,10 +209,14 @@ terrain_tbl <- q4 |>
             mean_share_killed = round(mean(fatality_prop), 2))
 terrain_tbl
 write_csv(terrain_tbl, here("output", "tables", "q4_terrain_summary.csv"))
+```
 
-# 4b. Angle 1 (bar chart): % of crashes with no survivors, by terrain
-# Helper for the slide-style horizontal bar charts (terrain and region):
-# category labels include n, values printed at the end of each bar.
+## 4b. Angle 1 (bar chart): % of crashes with no survivors, by terrain
+
+A helper for the horizontal bar charts (terrain and region):
+category labels include n, values are printed at the end of each bar.
+
+```{r terrain-bar, fig.width = 6, fig.height = 3.75}
 pct_bar <- function(df, label_col, fill, y_title) {
   df |>
     mutate(lab = paste0(.data[[label_col]], " (n=", scales::comma(n), ")")) |>
@@ -199,8 +235,11 @@ pct_bar <- function(df, label_col, fill, y_title) {
 p_terrain <- pct_bar(terrain_tbl, "site", blue, "Crash site")
 p_terrain
 save_fig("terrain_bar", p_terrain, width = 6, height = 3.75)
+```
 
-# 4c. Angle 2 (100% stacked bar): the full outcome mix, not just one number
+## 4c. Angle 2 (100% stacked bar): the full outcome mix, not just one number
+
+```{r terrain-stacked, fig.width = 7, fig.height = 4.5}
 p_terrain_mix <- q4 |>
   filter(!is.na(site)) |>
   mutate(outcome = factor(outcome,
@@ -216,9 +255,13 @@ p_terrain_mix <- q4 |>
        title = "Crash outcome by terrain")
 p_terrain_mix
 save_fig("terrain_stacked", p_terrain_mix)
+```
 
-# 4d. Angle 3 (faceted histogram): the share killed is mostly 0 or 1,
-#     so a mean hides the shape. One panel per terrain.
+## 4d. Angle 3 (faceted histogram): shape of the share killed
+
+The share of occupants killed is mostly 0 or 1 (either nobody or everybody on board died), so using a mean would be quite misleading. The histograms show how the share of people killed is spread out, with one panel for each type of terrain.
+
+```{r terrain-histogram, fig.width = 7, fig.height = 4.5}
 p_terrain_hist <- q4 |>
   filter(!is.na(site)) |>
   ggplot(aes(fatality_prop)) +
@@ -229,10 +272,13 @@ p_terrain_hist <- q4 |>
        title = "Distribution of the share of occupants killed, by terrain")
 p_terrain_hist
 save_fig("terrain_histogram", p_terrain_hist)
+```
 
-# 4e. Chi-square test. With ~23,000 rows almost any difference is
-#     "significant", so report the percentages and Cramer's V (effect size,
-#     0 = no association, 1 = perfect) next to the p-value.
+## 4e. Chi-square test and Cramér's V
+
+With about 23,000 crashes, even small differences come out as statistically significant. So besides the p-value, the percentages and Cramer's V are reported to show how strong the link actually is (0 = no association, 1 = perfect association).
+
+```{r terrain-chisq}
 cramers_v <- function(tab) {
   chi <- suppressWarnings(chisq.test(tab, correct = FALSE))
   as.numeric(sqrt(chi$statistic / (sum(tab) * (min(dim(tab)) - 1))))
@@ -241,10 +287,11 @@ cramers_v <- function(tab) {
 tab_site <- table(q4$site, q4$all_killed)
 chisq.test(tab_site)
 cramers_v(tab_site)
+```
 
-# =============================================================================
 # 5. Severity by region
-# =============================================================================
+
+```{r region-summary}
 region_tbl <- q4_region |>
   group_by(region_q4) |>
   summarise(n = n(),
@@ -252,28 +299,36 @@ region_tbl <- q4_region |>
             mean_share_killed = round(mean(fatality_prop), 2))
 region_tbl
 write_csv(region_tbl, here("output", "tables", "q4_region_summary.csv"))
+```
 
-# Bar chart in the same design as the terrain chart, so they can be compared.
-# "Open ocean (World)" is really a terrain group rather than a continent.
-# Antarctica (30 crashes) is left out; Russia & CIS and Middle East have no
-# usable rows. Put this in a footnote on the slide / in the report.
+Bar chart in the same design as the terrain chart, so the two can be compared.
+"Open ocean (World)" is really a terrain group rather than a continent.
+Antarctica (30 crashes) is left out. Russia & CIS and Middle East have no
+usable rows.
+
+```{r region-bar, fig.width = 6, fig.height = 3.75}
 p_region <- pct_bar(region_tbl, "region_q4", teal, "Region")
 p_region
 save_fig("region_bar", p_region, width = 6, height = 3.75)
+```
 
-# Chi-square for region, excluding the ocean group so this is continents only
+Chi-square for region, excluding the ocean group so this compares continents only.
+
+```{r region-chisq}
 q4_cont <- q4_region |> filter(region_q4 != "Open ocean (World)")
 tab_region <- table(q4_cont$region_q4, q4_cont$all_killed)
 chisq.test(tab_region)
 cramers_v(tab_region)   # compare with the terrain value above
+```
 
-# =============================================================================
-# 6. Terrain and region together (Figure type: heatmap / tile chart)
-# =============================================================================
-# Does the terrain ranking hold inside every region? If the colour changes
-# mostly from row to row (terrain) and little from column to column (region),
-# terrain matters more than continent. n is printed so small cells are visible;
-# cells with fewer than 20 crashes are left blank.
+# 6. Terrain and region together (heatmap)
+
+Does the terrain ranking hold inside every region? If the color changes mostly
+from row to row (terrain) and little from column to column (region), terrain
+matters more than continent. n is printed so small cells are visible; cells
+with fewer than 20 crashes are left blank.
+
+```{r heatmap, fig.width = 8, fig.height = 4.5}
 p_heat <- q4_cont |>
   filter(!is.na(site)) |>
   group_by(region_q4, site) |>
@@ -293,12 +348,13 @@ p_heat <- q4_cont |>
         panel.grid = element_blank())
 p_heat
 save_fig("terrain_region_heatmap", p_heat, width = 8, height = 4.5)
+```
 
-# =============================================================================
-# 7. Logistic model: terrain and region together, with era and flight type
-#    held constant (same model style as Q1 and Q2, so odds ratios compare)
-# =============================================================================
-# Reference levels (agreed for the group): Near airport, North America, 1918-1949.
+# 7. Logistic model: terrain and region with era and flight type held constant
+
+The model is built the same way as in Q1 and Q2, so the results can be compared across sections. Each group is compared with a baseline: crashes near an airport, in North America, from 1918–1949, on scheduled passenger flights.
+
+```{r model}
 q4_model <- q4_cont |>
   filter(!is.na(site), !is.na(flight_category)) |>
   mutate(site      = relevel(factor(site), ref = "Near airport"),
@@ -318,12 +374,15 @@ or_tbl <- tidy(m4, exponentiate = TRUE, conf.int = TRUE) |>
 or_tbl
 write_csv(or_tbl, here("output", "tables", "q4_model_odds_ratios.csv"))
 
-# Which block of variables adds most to the model? (likelihood-ratio test:
+# Which block of variables adds most to the model? (likelihood ratio test:
 # a bigger LRT value means removing that variable makes the fit worse)
-drop1(m4, test = "Chisq")
+m4_drop <- drop1(m4, test = "Chisq")
+m4_drop
+```
 
-# Figure type: dot-and-whisker plot of the odds ratios for terrain and region.
-# OR = 2 means twice the odds that nobody survived, compared with the reference.
+This plot shows how much more or less likely it was that nobody survived in each terrain and region, compared with crashes near an airport and in North America. Each dot is the odds ratio and the line shows its 95% confidence interval. The dashed line at 1 means no difference: an odds ratio of 2 means twice the odds that nobody survived. This is a detailed plot for this report, below is the simplified version that I am referencing in the slides.
+
+```{r or-plot, fig.width = 7, fig.height = 5}
 p_or <- or_tbl |>
   filter(str_detect(term, "^site|^region_q4")) |>
   mutate(group = if_else(str_detect(term, "^site"),
@@ -339,9 +398,12 @@ p_or <- or_tbl |>
   labs(x = "Odds ratio for no survivors (log scale, 95% CI)", y = NULL,
        title = "Terrain and region, with era and flight type held constant")
 p_or
-save_fig("model_odds_ratios_ci", p_or, width = 7, height = 5)   # for the report
+save_fig("model_odds_ratios_ci", p_or, width = 7, height = 5)
+```
 
-# Slide version: terrain odds ratios as bars (as on the model slide)
+Slide version: terrain odds ratios as bars.
+
+```{r or-bar, fig.width = 5.9, fig.height = 3.75}
 p_or_bar <- or_tbl |>
   filter(str_detect(term, "^site")) |>
   mutate(label = str_remove(term, "^site")) |>
@@ -357,15 +419,22 @@ p_or_bar <- or_tbl |>
   theme(panel.grid.major.y = element_blank())
 p_or_bar
 save_fig("model_odds_ratios", p_or_bar, width = 5.9, height = 3.75)
+```
 
-# =============================================================================
-# 8. Link to the main question: did the terrain mix change over time,
-#    and did severity change within each terrain?
-# =============================================================================
+# 8. Link to the main question
+
+Did the terrain mix change over time, and did severity change within each
+terrain? Decades 1920s-2010s, as in the other sections.
+
+```{r link-data}
 q4_t <- q4 |> filter(!is.na(site), decade >= 1920, decade <= 2010)
+```
 
-# 8a. Crash-site mix by decade (100% stacked bar)
-#     Three groups, as on the slide: near airport, mountains, everything else.
+## 8a. Crash-site mix by decade (100% stacked bar)
+
+Three groups, as on the slide: near airport, mountains, everything else.
+
+```{r mix, fig.width = 4.65, fig.height = 3.6}
 p_mix <- q4_t |>
   mutate(site3 = case_when(site == "Near airport" ~ "Near airport",
                            site == "Mountains"    ~ "Mountains",
@@ -394,11 +463,15 @@ site_mix_tbl <- q4_t |>
   ungroup()
 site_mix_tbl |> filter(site == "Near airport")   # 30% in the 1940s, 58% in the 2010s
 write_csv(site_mix_tbl, here("output", "tables", "q4_site_mix_by_decade.csv"))
+```
 
-# 8b. % no survivors within each terrain, by decade (line chart).
-#     Points with fewer than 30 crashes are dropped. If the mix in 8a changes
-#     while these lines stay flat, the overall change comes from WHERE crashes
-#     happen, not from crashes in the same terrain becoming more survivable.
+## 8b. % no survivors within each terrain, by decade (line chart)
+
+If the mix in 8a changes while these lines stay flat, the overall change comes
+from where crashes happen, not from crashes in the same terrain becoming more
+survivable. Points with fewer than 30 crashes are dropped.
+
+```{r trend, fig.width = 7, fig.height = 4.5}
 site_trend <- q4_t |>
   group_by(decade, site) |>
   summarise(pct = mean(all_killed) * 100, n = n(), .groups = "drop") |>
@@ -418,11 +491,15 @@ p_trend <- ggplot(site_trend, aes(decade, pct, colour = site)) +
        caption = "Points based on fewer than 30 crashes left out.")
 p_trend
 save_fig("site_trend_by_decade", p_trend)
+```
 
-# 8c. Hold the terrain mix fixed. Recompute each decade's % no survivors as if
-#     every decade had the 1950s terrain mix (a weighted average, not a model).
-#     If the adjusted line falls less than the actual line, part of the drop
-#     comes from the shift in where crashes happen.
+## 8c. Hold the terrain mix fixed
+
+Recompute each decade's % no survivors as if every decade had the 1950s terrain
+mix (a weighted average, not a model). If the adjusted line falls less than the
+actual line, part of the drop comes from the shift in where crashes happen.
+
+```{r adjusted, fig.width = 4.5, fig.height = 3.6}
 mix_1950 <- q4_t |>
   filter(decade == 1950) |>
   count(site) |>
@@ -463,3 +540,71 @@ p_adjusted <- mix_compare |>
   guides(colour = guide_legend(ncol = 1))
 p_adjusted
 save_fig("mix_adjusted", p_adjusted, width = 4.5, height = 3.6)
+```
+
+# 9. Interpretation
+
+```{r interp-numbers, include = FALSE}
+# Short names for the numbers used in the text below
+t_pct  <- function(s) terrain_tbl$pct_no_survivors[terrain_tbl$site == s]
+r_pct  <- function(r) region_tbl$pct_no_survivors[region_tbl$region_q4 == r]
+or_val <- function(term, col = "estimate") or_tbl[[col]][or_tbl$term == term]
+mix    <- function(d, s) site_mix_tbl$pct[site_mix_tbl$decade == d & site_mix_tbl$site == s]
+trend  <- function(d, s) round(site_trend$pct[site_trend$decade == d & site_trend$site == s])
+adj    <- function(d, ser) mix_compare$pct[mix_compare$decade == d & mix_compare$series == ser]
+cont   <- region_tbl |> filter(region_q4 != "Open ocean (World)")
+```
+
+**Where crashes are recorded:** Recorded crashes mostly cluster in North America and
+Europe, where the United States alone accounts for
+`r top_countries$pct_of_all[1]`% of all crashes. This reflects how much flying
+happened there and how complete the records are, not how risky flying in/over a specific country/continent is.
+Coordinates are available for `r min(coverage_era$pct_with_coords)`-`r max(coverage_era$pct_with_coords)`%
+of crashes depending on the era, and coverage differs more between regions, so
+the map shows the overall pattern but under represents some areas.
+
+**Terrain is strongly associated with severity:** Crashes near an airport were
+the least likely to leave no survivors (`r t_pct("Near airport")`%), and crashes
+in mountains the most likely (`r t_pct("Mountains")`%), with city
+(`r t_pct("City")`%), plain/valley (`r t_pct("Plain/valley")`%), water
+(`r t_pct("Water")`%) and desert (`r t_pct("Desert")`%) in between. The stacked
+bars and histograms show the same ranking: the spike at 100% killed is tallest
+for mountain crashes. Cramer's V for terrain is
+`r round(cramers_v(tab_site), 2)`, a moderate association.
+
+**Region matters much less:** Across continents, the share of crashes with no
+survivors ranges only from `r min(cont$pct_no_survivors)`% to
+`r max(cont$pct_no_survivors)`%, and Cramer's V is
+`r round(cramers_v(tab_region), 2)`. The open ocean group stands out
+(`r r_pct("Open ocean (World)")`%), which fits it being a terrain group rather
+than a continent. The heatmap shows color changing mostly from row to row
+(terrain) and little from column to column (region).
+
+**The terrain effect holds with other factors held constant:** In the logistic
+model, mountain crashes had `r or_val("siteMountains")` times the odds of no
+survivors compared with crashes near an airport (95% CI
+`r or_val("siteMountains", "conf.low")`-`r or_val("siteMountains", "conf.high")`),
+with region, era and flight type held constant. Removing terrain from the model
+worsens the fit far more than removing region (likelihood ratio statistic
+`r round(m4_drop["site", "LRT"])` vs. `r round(m4_drop["region_q4", "LRT"])`).
+
+**Link to the main question:** The terrain mix changed over time as crashes near airports
+rose from `r mix(1940, "Near airport")`% of crashes in the 1940s to
+`r mix(2010, "Near airport")`% in the 2010s, while mountain crashes fell from
+`r mix(1940, "Mountains")`% to `r mix(2010, "Mountains")`%. Within terrains,
+mountain crashes stayed about as deadly over time
+(`r trend(1950, "Mountains")`% in the 1950s, `r trend(2010, "Mountains")`% in the
+2010s), and crashes near airports became slightly more survivable
+(`r trend(1950, "Near airport")`% to `r trend(2010, "Near airport")`%). With the
+1950s terrain mix held fixed, the 2010s would have had about
+`r adj(2010, "1950s terrain mix held fixed")`% of crashes with no survivors
+instead of the actual `r adj(2010, "Actual")`%, the same level as in the 1950s
+(`r adj(1950, "Actual")`%). So the drop since the 1950s is consistent with a
+shift in where crashes happen. Nowadays, more crashes occur near airports, where people are more
+likely to survive. With the terrain mix held fixed, the share of crashes with no survivors first rose to `r adj(1980, "1950s terrain mix held fixed")`% in the 1980s and then fell back to `r adj(2010, "1950s terrain mix held fixed")`% in the 2010s. So since the 1980s, crashes have also become more survivable within the same terrain, not only because more of them happen near airports. This matches Q1: landing
+crashes are mostly near airports, so the two results partly describe the same
+shift.
+
+**Limits:** There are a few things limiting the results of this section. First of all, the results describe crashes, not the amount of crashes in relation to flights taken. Secondly, coordinates are
+approximate and missing for part of the data. Lastly, Russia & CIS, the Middle East and
+Antarctica could not be compared because they have too few usable rows.

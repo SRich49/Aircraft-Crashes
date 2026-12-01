@@ -1,23 +1,40 @@
-# naomi_overall_trend.R
-# Main question: Have plane crashes become more survivable over time?
-# Overall trend figure for the start of the results (not part of any one
-# sub-question): share of crashes with no survivors, by decade.
-#
-# Input:  data/clean/crashes_clean.rds (built by R/01_clean.R; run that first)
-# Output: output/figures/overall_trend.png, output/tables/overall_trend.csv
-#
-# Wording: the data contains only crashes, never the number of flights, so this
-# shows how survivable a crash was once it happened, not how safe flying is.
+---
+title: "Overall trend: Have plane crashes become more survivable over time?"
+author: "Naomi Woerner"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+---
 
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.align = "center")
+```
+
+**Purpose:** the overall trend figure for the start of the results. It is not
+part of any one subquestion: it shows the share of crashes with no survivors,
+by decade, which Q1-Q4 then try to explain.
+
+- **Input:** `data/clean/crashes_clean.rds` (built by `R/01_clean.R`; run that first)
+- **Output:** `output/figures/overall_trend.png`, `output/tables/overall_trend.csv`
+
+**Wording rule for the report:** the data contains only crashes, never the number
+of flights. Everything below describes severity given that a crash happened. Therefore, data can not claim that flights have become safer, only that crashes became more survivable.
+
+```{r packages}
 # Run once if needed:
 # install.packages(c("tidyverse", "here", "showtext"))
 
 library(tidyverse)
 library(here)
+```
 
-# -----------------------------------------------------------------------------
-# Slide style: same colours, font and theme as q4_naomi.R
-# -----------------------------------------------------------------------------
+# Slide style
+
+Same colours, font and theme as `q4_naomi.Rmd`.
+
+```{r style}
 navy <- "#13394F"
 grid <- "#A9CDE6"
 
@@ -47,11 +64,16 @@ theme_set(
 
 dir.create(here("output", "figures"), recursive = TRUE, showWarnings = FALSE)
 dir.create(here("output", "tables"),  recursive = TRUE, showWarnings = FALSE)
+```
 
+# 1. Share of crashes with no survivors, by decade
+
+Decades 1920s-2010s only: the 1910s (1918-1919) and 2020s (2020-2026) are
+incomplete decades with only few usable crashes.
+
+```{r data}
 crashes <- read_rds(here("data", "clean", "crashes_clean.rds"))
 
-# Decades 1920s-2010s only: the 1910s (1918-1919) and 2020s (2020-2026)
-# are incomplete decades with few usable crashes.
 overall <- crashes |>
   filter(valid_survival, decade >= 1920, decade <= 2010) |>
   group_by(decade) |>
@@ -59,9 +81,11 @@ overall <- crashes |>
             pct_no_survivors = round(mean(all_killed) * 100))
 
 overall                 # 52% in the 1940s and 1980s, 39% in the 2010s
-sum(overall$n)          # crashes used; report this number
+sum(overall$n)          # crashes used
 write_csv(overall, here("output", "tables", "overall_trend.csv"))
+```
 
+```{r overall-plot, fig.width = 6.2, fig.height = 3.8}
 p_overall <- ggplot(overall, aes(decade, pct_no_survivors)) +
   geom_line(colour = navy, linewidth = 1) +
   geom_point(colour = navy, size = 2) +
@@ -77,6 +101,20 @@ p_overall <- ggplot(overall, aes(decade, pct_no_survivors)) +
         axis.text.x = element_text(size = 8))
 p_overall
 
-# Crashes used (for the slide note / report): sum(overall$n)
 ggsave(here("output", "figures", "overall_trend.png"), p_overall,
        width = 6.2, height = 3.8, dpi = 300, bg = "transparent")
+```
+
+# 2. Interpretation
+
+```{r interp-numbers, include = FALSE}
+pct <- function(d) overall$pct_no_survivors[overall$decade == d]
+```
+
+Based on `r scales::comma(sum(overall$n))` crashes with usable occupant data,
+the share of crashes with no survivors did not fall steadily. It stayed around
+half from the 1940s (`r pct(1940)`%) to the 1980s (`r pct(1980)`%), then
+dropped to `r pct(2010)`% in the 2010s. Crashes have therefore become more
+survivable, but mainly since the 1990s. Q1-Q4 examine what explains this
+change: when crashes happen (Q1), the age of the aircraft (Q2), their causes
+(Q3) and where they happen (Q4).
