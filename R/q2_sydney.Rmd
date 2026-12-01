@@ -1,0 +1,410 @@
+---
+title: "Q2: Aircraft Age and Crash Severity"
+author: "Sydney"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    theme: flatly
+    code_folding: show
+---
+
+```{r setup, include=FALSE}
+# Global chunk options: show code cleanly, suppress package startup chatter
+knitr::opts_chunk$set(
+  echo    = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width  = 7,
+  fig.height = 4.5,
+  dpi        = 300
+)
+```
+
+## Research Objective
+
+**Question:** Are crashes of older aircraft more deadly, and if the raw pattern says otherwise, does era explain it?
+
+* **Idea:** Common intuition suggests older airframes might be less reliable or structurally weaker, making their crashes more deadly.
+* **What we want to find out:** Whether the raw relationship between aircraft age and crash severity holds once historical **era** and **flight type** are held constant (a classic confounding check).
+* **Reading rule:** Because the dataset contains only recorded crashes—never total flights or flight hours—every finding describes survivability *given a crash*, never whether older aircraft are "safer" or "riskier" to fly.
+
+---
+
+## 1. Setup & Data Preparation
+
+```{r load-packages-and-data}
+# R/q2_aircraft_age.R
+# Q2: Are crashes of older aircraft more deadly, and does era explain the pattern?
+# Owner: Sydney
+# Project root: C:/Users/sydne/Desktop/DS_Fall26/DMungingExpAnalysis/DM_Final_Proj
+# (Open via RStudio Project in DM_Final_Proj so relative paths resolve cleanly)
+
+library(tidyverse)
+library(broom)
+
+theme_set(theme_minimal(base_size = 11))
+
+# Ensure output directories exist for saved tables and PNG figures
+dir.create("output/figures", recursive = TRUE, showWarnings = FALSE)
+dir.create("output/tables",  recursive = TRUE, showWarnings = FALSE)
+
+# Load shared master dataset (do not overwrite master.rds)
+# Supports either master.rds (Working Guide) or crashes_clean.csv
+if (file.exists("data/master.rds")) {
+  master <- read_rds("data/master.rds")
+} else {
+  csv_path <- if (file.exists("data/crashes_clean.csv")) "data/crashes_clean.csv" else "crashes_clean.csv"
+  master <- read_csv(csv_path, show_col_types = FALSE) %>%
+    mutate(
+      severity_ok     = valid_survival,
+      flight_type_grp = flight_category,
+      yom_clean       = if_else(yom >= 1900 & yom <= year, yom, NA_real_),
+      aircraft_age    = if_else((year - yom_clean) <= 80, year - yom_clean, NA_real_),
+      era             = factor(era, levels = c("1918-1949", "1950-1979", "1980-2009", "2010-2026"))
+    )
+}
+```
+
+### Question-Specific Filtering & Step 1: Coverage Check
+
+Before modeling severity, we restrict to rows with usable occupant counts (`severity_ok == TRUE`, $n = 23,970$) and verify how often plausible aircraft ages (`0–80` years) are recorded in each era.
+
+```{r coverage-check}
+# Base sample: rows with valid occupant counts (n = 23,970)
+q2_all <- master %>%
+  filter(severity_ok)
+
+cat("Rows with valid occupant counts (q2_all):", nrow(q2_all), "\n")
+cat("Rows with valid occupants & clean age (0-80):", sum(!is.na(q2_all$aircraft_age)), "\n")
+
+# Step 1: Coverage check by era (including pre-1950)
+q2_coverage <- q2_all %>%
+  group_by(era) %>%
+  summarise(
+    n_valid       = n(),
+    n_age_known   = sum(!is.na(aircraft_age)),
+    pct_age_known = round(mean(!is.na(aircraft_age)) * 100),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  q2_coverage,
+  col.names = c("Era", "Valid Survival Rows", "Known Age (0-80y)", "% Age Known"),
+  caption   = "Table 2.1: Aircraft age coverage by era"
+)
+write_csv(q2_coverage, "output/tables/q2_coverage_by_era.csv")
+
+# Check pre-1950 age concentration (why pre-1950 is excluded from main models)
+q2_pre1950_check <- q2_all %>%
+  filter(year < 1950, !is.na(aircraft_age)) %>%
+  summarise(
+    n_pre1950  = n(),
+    n_under5   = sum(aircraft_age <= 5),
+    pct_under5 = round(mean(aircraft_age <= 5) * 100)
+  )
+print(q2_pre1950_check)
+```
+
+**Narrative Note (Coverage & Scope):** Valid aircraft age (`0–80` years) is known for **60%** of pre-1950 crashes with usable occupant counts (`4,264 / 7,090`), rising to **87%** in `1950–1979` (`6,738 / 7,776`) and **98%** in both `1980–2009` (`6,839 / 7,001`) and `2010–2026` (`2,051 / 2,103`). Because **88%** (`3,759 / 4,264`) of recorded pre-1950 aircraft were five years old or younger—leaving almost no age variation—we keep pre-1950 rows only for this coverage check and focus the main analysis on **1950–2026** ($n = 15,628$).
+
+```{r prep-main-sample}
+# Main analysis sample: 1950 onward with non-missing aircraft_age (n = 15,628)
+q2 <- q2_all %>%
+  filter(!is.na(aircraft_age), year >= 1950) %>%
+  mutate(
+    age_bin = cut(
+      aircraft_age,
+      breaks = c(-1, 5, 10, 20, 30, 80),
+      labels = c("0-5", "6-10", "11-20", "21-30", "31+")
+    ),
+    era = droplevels(era)
+  )
+
+cat("Main Q2 analysis sample (1950+, n):", nrow(q2), "\n")
+```
+
+---
+
+## 2. Step 2: Distribution of Aircraft Age (1950–2026)
+
+```{r age-histogram}
+# Summary statistics for aircraft age in the main 1950-2026 sample
+q2_age_summary <- q2 %>%
+  summarise(
+    n      = n(),
+    median = median(aircraft_age),
+    q25    = quantile(aircraft_age, 0.25),
+    q75    = quantile(aircraft_age, 0.75),
+    mean   = round(mean(aircraft_age), 1),
+    min    = min(aircraft_age),
+    max    = max(aircraft_age)
+  )
+knitr::kable(q2_age_summary, caption = "Table 2.2: Summary of aircraft age at crash (1950-2026)")
+
+# Histogram matching presentation color scheme (#3B8BC2 sky blue, #152D3D slate)
+p_hist <- ggplot(q2, aes(x = aircraft_age)) +
+  geom_histogram(binwidth = 2, fill = "#3B8BC2", colour = "white", linewidth = 0.25) +
+  geom_vline(xintercept = median(q2$aircraft_age), linetype = "dashed",
+             colour = "#152D3D", linewidth = 0.9) +
+  annotate(
+    "text",
+    x = median(q2$aircraft_age) + 2,
+    y = 1180,
+    label = paste0("Median = ", median(q2$aircraft_age), " yrs"),
+    hjust = 0, colour = "#152D3D", fontface = "bold", size = 3.5
+  ) +
+  labs(
+    title = "Distribution of aircraft age at crash (1950-2026)",
+    x = "Aircraft age at crash (years)",
+    y = "Crashes (n = 15,628)"
+  )
+
+p_hist
+ggsave("output/figures/q2_age_histogram.png", p_hist, width = 7, height = 4.5, dpi = 300)
+```
+
+**Narrative Note (Age Distribution):** Within `1950–2026`, aircraft age at crash is right-skewed with a **median of 15 years** (IQR `7–25` years, mean `17.2` years) and a tail extending up to `79` years.
+
+---
+
+## 3. Step 3: Raw Relationship Between Aircraft Age and Severity
+
+```{r raw-relationship}
+# Compute % crashes with no survivors and mean share killed by age_bin
+q2_raw_tbl <- q2 %>%
+  group_by(age_bin) %>%
+  summarise(
+    n                 = n(),
+    pct_all_killed    = mean(all_killed) * 100,
+    mean_share_killed = mean(fatality_prop),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  q2_raw_tbl %>%
+    mutate(
+      pct_all_killed    = round(pct_all_killed),
+      mean_share_killed = round(mean_share_killed, 2)
+    ),
+  col.names = c("Aircraft Age Bin", "Crashes (n)", "% No Survivors", "Mean Share Killed"),
+  caption   = "Table 2.3: Raw crash severity by aircraft age (1950-2026)"
+)
+write_csv(q2_raw_tbl, "output/tables/q2_raw_severity_by_age.csv")
+
+# Bar chart of raw % no survivors across age bins
+p_bar <- ggplot(q2_raw_tbl, aes(x = age_bin, y = pct_all_killed)) +
+  geom_col(fill = "#152D3D", width = 0.58) +
+  geom_text(
+    aes(label = paste0(round(pct_all_killed), "%\n(n=", scales::comma(n), ")")),
+    vjust = -0.35, size = 3.2, colour = "#152D3D"
+  ) +
+  scale_y_continuous(limits = c(0, 62), labels = function(x) paste0(x, "%")) +
+  labs(
+    title = "Crashes with no survivors by aircraft age (1950-2026)",
+    x = "Aircraft age (years)",
+    y = "% of crashes with no survivors"
+  )
+
+p_bar
+ggsave("output/figures/q2_raw_age_bar.png", p_bar, width = 7, height = 4.5, dpi = 300)
+```
+
+**Narrative Note (Raw Pattern):** Contrary to common expectation, the raw pattern shows that crashes of older aircraft were *less* likely to kill everyone aboard. The share of crashes with no survivors declines steadily from **50%** (`n = 3,035`) for aircraft aged `0–5` years down to **41%** (`n = 2,506`) for aircraft aged `31+` years, while the mean share of occupants killed drops similarly from `0.61` to `0.48`.
+
+---
+
+## 4. Step 4: Checking the Confounder (Crash Era)
+
+```{r confounder-check}
+# Compare median aircraft age and severity across eras
+q2_era_age <- q2 %>%
+  group_by(era) %>%
+  summarise(
+    n              = n(),
+    median_age     = median(aircraft_age),
+    q25            = quantile(aircraft_age, 0.25),
+    q75            = quantile(aircraft_age, 0.75),
+    pct_all_killed = round(mean(all_killed) * 100),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  q2_era_age,
+  col.names = c("Era", "Crashes (n)", "Median Age", "25th Pct", "75th Pct", "% No Survivors"),
+  caption   = "Table 2.4: Aircraft age and crash severity by era (1950-2026)"
+)
+
+# Pearson correlation between aircraft age and crash year
+cor_res <- cor.test(q2$aircraft_age, q2$year)
+print(cor_res)
+
+# Boxplot of aircraft age across eras
+p_box <- ggplot(q2, aes(x = era, y = aircraft_age)) +
+  geom_boxplot(fill = "#3B8BC2", alpha = 0.75, colour = "#152D3D", outlier.alpha = 0.25) +
+  labs(
+    title = paste0("Aircraft age at crash by era (r = ", round(cor_res$estimate, 2), " with year)"),
+    x = "Era",
+    y = "Aircraft age at crash (years)"
+  )
+
+p_box
+ggsave("output/figures/q2_age_by_era_boxplot.png", p_box, width = 7, height = 4.5, dpi = 300)
+```
+
+**Narrative Note (Confounder):** Crash era strongly confounds the raw relationship. Aircraft age correlates positively with crash year ($r = 0.53, 95\%	ext{ CI: } 0.52	ext{–}0.54, p < 0.001$), with median age at crash more than tripling from **9 years** in `1950–1979` to **18 years** in `1980–2009` and **31 years** in `2010–2026`. Because crashes overall became more survivable in recent eras (`47%` no survivors in `1950–1979` vs. `41%` in `2010–2026`), older aircraft appear more survivable in pooled data partly because they disproportionately crashed in later decades.
+
+---
+
+## 5. Step 5: Within-Era Stratification
+
+```{r era-stratification}
+# Stratify by era and age_bin; retain cells with n >= 100 for plotting/interpretation
+q2_strat <- q2 %>%
+  group_by(era, age_bin) %>%
+  summarise(
+    pct               = mean(all_killed) * 100,
+    mean_share_killed = mean(fatality_prop),
+    n                 = n(),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  q2_strat %>%
+    mutate(
+      pct               = round(pct),
+      mean_share_killed = round(mean_share_killed, 2)
+    ),
+  col.names = c("Era", "Age Bin", "% No Survivors", "Mean Share Killed", "Crashes (n)"),
+  caption   = "Table 2.5: Crash severity by age bin within each era (all cells n >= 100)"
+)
+write_csv(q2_strat, "output/tables/q2_stratified_by_era.csv")
+
+# Era-stratified line chart (% crashes with no survivors)
+p_strat <- q2_strat %>%
+  filter(n >= 100) %>%
+  ggplot(aes(x = age_bin, y = pct, colour = era, group = era)) +
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 2.6) +
+  scale_colour_manual(values = c(
+    "1950-1979" = "#64748B",
+    "1980-2009" = "#3B8BC2",
+    "2010-2026" = "#E05A47"
+  )) +
+  scale_y_continuous(limits = c(20, 62), labels = function(x) paste0(x, "%")) +
+  labs(
+    title = "Share of crashes with no survivors by age within each era",
+    x = "Aircraft age (years)",
+    y = "% of crashes with no survivors",
+    colour = "Era"
+  )
+
+p_strat
+ggsave("output/figures/q2_era_stratified_line.png", p_strat, width = 7, height = 4.5, dpi = 300)
+```
+
+```{r optional-fatality-prop-check}
+# Optional robustness check (Step 8): Repeat stratification with mean share killed (fatality_prop)
+p_strat_prop <- q2_strat %>%
+  filter(n >= 100) %>%
+  ggplot(aes(x = age_bin, y = mean_share_killed, colour = era, group = era)) +
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 2.6) +
+  scale_colour_manual(values = c(
+    "1950-1979" = "#64748B",
+    "1980-2009" = "#3B8BC2",
+    "2010-2026" = "#E05A47"
+  )) +
+  labs(
+    title = "Mean share of occupants killed by age within each era",
+    x = "Aircraft age (years)",
+    y = "Mean share of occupants killed (0-1)",
+    colour = "Era"
+  )
+
+p_strat_prop
+ggsave("output/figures/q2_era_stratified_prop_line.png", p_strat_prop, width = 7, height = 4.5, dpi = 300)
+```
+
+**Narrative Note (Within-Era Comparison):** Every cell exceeds $n = 100$. Within `1950–1979` (`50%` down to `36%`) and `1980–2009` (`52%` down to `39%`), older aircraft still had lower all-fatal crash rates. In the modern `2010–2026` era, however, the downward gradient disappears and reverses at the upper tail (`38%` for `0–5` years vs. `45%` for `31+` years), matching the same pattern when measured by mean share of occupants killed.
+
+---
+
+## 6. Step 6: Logistic Regression Models (Unadjusted vs. Adjusted)
+
+```{r logistic-models}
+# Model A: Unadjusted effect of age (scaled per +10 years)
+mA <- glm(all_killed ~ I(aircraft_age / 10), data = q2, family = binomial)
+
+# Model B: Adjusted for era and flight category
+mB <- glm(all_killed ~ I(aircraft_age / 10) + era + flight_type_grp,
+          data = q2, family = binomial)
+
+cat("Model A rows used (nobs):", nobs(mA), "\n")
+cat("Model B rows used (nobs):", nobs(mB),
+    "| Dropped missing flight_type_grp:", nrow(q2) - nobs(mB), "\n")
+
+mA_tidy <- tidy(mA, exponentiate = TRUE, conf.int = TRUE) %>%
+  mutate(across(c(estimate, conf.low, conf.high), ~ round(.x, 2)))
+
+mB_tidy <- tidy(mB, exponentiate = TRUE, conf.int = TRUE) %>%
+  mutate(across(c(estimate, conf.low, conf.high), ~ round(.x, 2)))
+
+knitr::kable(mA_tidy, caption = "Table 2.6a: Model A — Unadjusted logistic regression (OR per +10 yrs)")
+knitr::kable(mB_tidy, caption = "Table 2.6b: Model B — Adjusted for era and flight type (OR per +10 yrs)")
+
+write_csv(mA_tidy, "output/tables/q2_modelA_odds_ratios.csv")
+write_csv(mB_tidy, "output/tables/q2_modelB_odds_ratios.csv")
+```
+
+**Narrative Note (Regression Models):** In Model A ($n = 15,628$), each additional 10 years of aircraft age is associated with **10% lower odds** of no survivors ($	ext{OR} = 0.90, 95\%	ext{ CI: } 0.88	ext{–}0.92, p < 0.001$). After holding both era and flight category constant in Model B ($n = 15,620$; 8 rows missing `flight_type_grp` dropped), the odds ratio edges slightly further from 1 to **0.88** ($95\%	ext{ CI: } 0.85	ext{–}0.90, p < 0.001$), reflecting differences across flight categories (such as lower all-fatal odds for scheduled passenger flights compared with private or aerial work flights).
+
+---
+
+## 7. Link to the Main Question (Decade Trend & Synthesis)
+
+```{r link-to-main-question}
+# Median aircraft age and severity by decade (1950s-2020s)
+q2_decade <- q2 %>%
+  group_by(decade) %>%
+  summarise(
+    median_age     = median(aircraft_age),
+    mean_age       = round(mean(aircraft_age), 1),
+    pct_all_killed = round(mean(all_killed) * 100),
+    n              = n(),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  q2_decade,
+  col.names = c("Decade", "Median Age (yrs)", "Mean Age (yrs)", "% No Survivors", "Crashes (n)"),
+  caption   = "Table 2.7: Median aircraft age at crash by decade (1950s-2020s)"
+)
+write_csv(q2_decade, "output/tables/q2_decade_summary.csv")
+
+# Line chart of median aircraft age by decade
+p_decade <- ggplot(q2_decade, aes(x = factor(decade), y = median_age, group = 1)) +
+  geom_line(linewidth = 1.1, colour = "#0D9488") +
+  geom_point(size = 2.6, colour = "#0D9488") +
+  geom_text(
+    aes(label = paste0(median_age, "y\n(n=", scales::comma(n), ")")),
+    vjust = -0.5, size = 3.1, colour = "#152D3D"
+  ) +
+  scale_x_discrete(labels = function(x) paste0(x, "s")) +
+  ylim(0, 44) +
+  labs(
+    title = "Median aircraft age at crash by decade (1950s-2020s)",
+    x = "Decade",
+    y = "Median aircraft age at crash (years)"
+  )
+
+p_decade
+ggsave("output/figures/q2_median_age_decade.png", p_decade, width = 7, height = 4.5, dpi = 300)
+```
+
+### Summary & Interpretation
+
+* **Answer to Q2:** **No**—crashes of older aircraft are not deadlier. Given a crash, each additional 10 years of aircraft age is associated with **12% lower odds** of zero survivors after controlling for era and flight type ($	ext{OR} = 0.88$), although that downward gradient disappears in the modern `2010–2026` era (`45%` no survivors for `31+` years vs. `38%` for `0–5` years).
+* **Link to the main question:** Across decades, the median age of crashed aircraft rose steadily from **7 years** in the 1950s to **30 years** in the 2010s (`36` years in the 2020s). Because older aircraft are no deadlier within modern eras, fleet aging does **not** explain the post-1980s improvement in crash survivability.
+* **Limitations:** These results measure survivability *given a crash*, not flight risk per hour, and likely reflect survivor bias (well-maintained commercial airframes remain in service longer than poorly performing designs).
