@@ -141,7 +141,7 @@ so its numbers are less precise than the others.
 
 Shows the whole mix of outcomes, not only one number. Category labels include n.
 
-```{r stacked, fig.width = 6.05, fig.height = 3.9}
+```{r stacked, fig.width = 4.4, fig.height = 3.2}
 outcome_mix <- q1 |>
   count(phase, outcome) |>
   group_by(phase) |>
@@ -167,11 +167,13 @@ p_stacked <- ggplot(outcome_mix, aes(share, fct_rev(phase), fill = outcome,
                     breaks = c("No survivors", "Some survivors", "No fatalities")) +
   scale_x_continuous(labels = scales::percent, expand = expansion(mult = c(0, 0.02))) +
   scale_y_discrete(labels = phase_labels) +
-  labs(x = "Share of crashes", y = "Flight phase", fill = NULL,
+  labs(x = "Share of crashes", y = NULL, fill = NULL,
        title = "Crash outcome by flight phase") +
-  theme(panel.grid.major.y = element_blank())
+  theme(panel.grid.major.y = element_blank(),
+        legend.text = element_text(size = 7.5),
+        legend.key.size = unit(0.8, "lines"))
 p_stacked
-save_fig("phase_stacked", p_stacked, width = 6.05, height = 3.9)
+save_fig("phase_stacked", p_stacked, width = 4.4, height = 3.2)
 ```
 
 ## 2c. Angle 2 (faceted histogram): shape of the share killed
@@ -179,19 +181,19 @@ save_fig("phase_stacked", p_stacked, width = 6.05, height = 3.9)
 The share of occupants killed is mostly 0 or 1, so a mean hides the shape.
 One panel per phase.
 
-```{r histogram, fig.width = 5.9, fig.height = 4}
+```{r histogram, fig.width = 3.85, fig.height = 3.95}
 # share of crashes where nobody or everybody died
 q1 |> summarise(pct_0_or_1 = round(mean(fatality_prop %in% c(0, 1)) * 100))
 
 p_hist <- ggplot(q1, aes(fatality_prop)) +
   geom_histogram(binwidth = 0.1, boundary = 0, fill = blue) +
   facet_wrap(~ phase, scales = "free_y") +
-  scale_x_continuous(labels = scales::percent) +
+  scale_x_continuous(breaks = c(0, 0.5, 1), labels = scales::percent) +
   labs(x = "Share of occupants killed", y = "Crashes",
-       title = "Share of occupants killed, by flight phase") +
+       title = "Share of occupants killed, by phase") +
   theme(strip.text = element_text(colour = navy))
 p_hist
-save_fig("phase_histogram", p_hist, width = 5.9, height = 4)
+save_fig("phase_histogram", p_hist, width = 3.85, height = 3.95)
 ```
 
 ## 2d. Chi-square test and Cramér's V
@@ -217,7 +219,7 @@ cramers_v(tab_phase)
 Checks whether the pattern holds over 100 years or comes from one period.
 n is printed in each tile so small cells (Ground) are visible.
 
-```{r heatmap, fig.width = 6.05, fig.height = 3.9}
+```{r heatmap, fig.width = 3.55, fig.height = 3.55}
 era_tbl <- q1 |>
   group_by(era, phase) |>
   summarise(pct = mean(all_killed) * 100, n = n(), .groups = "drop")
@@ -235,12 +237,13 @@ p_heat <- ggplot(era_tbl, aes(era, fct_rev(phase), fill = pct)) +
   scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = navy)) +
   scale_fill_gradient(low = "#E8F5FF", high = navy, limits = c(0, 100),
                       name = "% no\nsurvivors") +
-  labs(x = "Era", y = "Flight phase",
-       title = "% of crashes with no survivors, by phase and era") +
+  scale_x_discrete(labels = function(x) sub("-", "-\n", x)) +
+  labs(x = "Era", y = NULL,
+       title = "% of crashes with no survivors") +
   theme(panel.grid = element_blank(),
-        legend.position = "right")
+        legend.position = "none")   # every tile is labelled, so no colour key
 p_heat
-save_fig("phase_era_heatmap", p_heat, width = 6.05, height = 3.9)
+save_fig("phase_era_heatmap", p_heat, width = 3.55, height = 3.55)
 ```
 
 # 3. Logistic model: phase with era and flight type held constant
@@ -322,20 +325,19 @@ write_csv(phase_mix_tbl, here("output", "tables", "q1_phase_mix_by_decade.csv"))
 
 ## 4a. Phase mix by decade (100% stacked bar)
 
-```{r mix, fig.width = 4.65, fig.height = 3.6}
+```{r mix, fig.width = 3.65, fig.height = 3.65}
 p_mix <- ggplot(q1_t, aes(factor(decade), fill = fct_rev(phase))) +
   geom_bar(position = "fill", width = 0.77) +
-  scale_x_discrete(labels = function(x) paste0(x, "s")) +
-  scale_y_continuous(labels = scales::percent, breaks = seq(0, 1, 0.1),
+  scale_y_continuous(labels = scales::percent, breaks = seq(0, 1, 0.2),
                      expand = expansion(mult = c(0, 0.01))) +
   scale_fill_manual(values = phase_cols, breaks = names(phase_cols)) +
   labs(x = "Decade", y = "Share of crashes", fill = NULL,
        title = "When crashes happened") +
-  theme(panel.grid.major.x = element_blank(),
-        axis.text.x = element_text(size = 7)) +
+  scale_x_discrete(labels = function(x) paste0("'", substr(x, 3, 4))) +
+  theme(panel.grid.major.x = element_blank()) +
   guides(fill = guide_legend(nrow = 2))
 p_mix
-save_fig("phase_mix_by_decade", p_mix, width = 4.65, height = 3.6)
+save_fig("phase_mix_by_decade", p_mix, width = 3.65, height = 3.65)
 ```
 
 ## 4b. % no survivors within each phase, by decade (line chart)
