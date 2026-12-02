@@ -1,0 +1,3 @@
+## Author Contributions
+
+Brian Fischer and Naomi Woerner wrote the cleaning script and defined the shared variables used by all four questions. Naomi Woerner produced the overall trend figure (`naomi_overall_trend.Rmd`) and analyzed crash location and severity by region and terrain (Q4, `q4_naomi.Rmd`). Brian Fischer analyzed flight phase and crash severity (Q1, `q1_brian.Rmd`). Sydney Rich analyzed aircraft age and crash severity (Q2, `q2_sydney.Rmd`). Shane McCarthy analyzed changes in recorded crash causes over time (Q3, `q3_shane.Rmd`). Each author wrote the code and report for their own question in a separate R Markdown file.
