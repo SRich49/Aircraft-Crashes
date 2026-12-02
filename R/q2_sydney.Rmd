@@ -11,7 +11,7 @@ output:
 ---
 
 ```{r setup, include=FALSE}
-# Global chunk options: show code cleanly, suppress package startup chatter
+#Global chunk options: show code cleanly, suppress package startup chatter
 knitr::opts_chunk$set(
   echo    = TRUE,
   message = FALSE,
@@ -22,7 +22,7 @@ knitr::opts_chunk$set(
 )
 ```
 
-## Research Objective
+##Research Objective
 
 **Question:** 
 Are crashes of older aircraft more deadly,and does the era explain the pattern?
@@ -35,54 +35,43 @@ Because the dataset contains only recorded crashes and never total flights or fl
 
 ---
 
-## 1. Setup & Data Preparation
+##1. Setup & Data Preparation
 
 ```{r load-packages-and-data}
-# R/q2_aircraft_age.R
-# Q2: Are crashes of older aircraft more deadly, and does era explain the pattern?
-# Owner: Sydney
-# Project root: C:/Users/sydne/Desktop/DS_Fall26/DMungingExpAnalysis/DM_Final_Proj
-# (Open via RStudio Project in DM_Final_Proj so relative paths resolve cleanly)
-
+#Loading libraries
 library(tidyverse)
 library(broom)
 
 theme_set(theme_minimal(base_size = 11))
 
-# Ensure output directories exist for saved tables and PNG figures
+#Ensure output directories exist for saved tables and PNG figures
 dir.create("output/figures", recursive = TRUE, showWarnings = FALSE)
 dir.create("output/tables",  recursive = TRUE, showWarnings = FALSE)
 
-# Load shared master dataset (do not overwrite master.rds)
-# Supports either master.rds (Working Guide) or crashes_clean.csv
-if (file.exists("data/master.rds")) {
-  master <- read_rds("data/master.rds")
-} else {
-  csv_path <- if (file.exists("data/crashes_clean.csv")) "data/crashes_clean.csv" else "crashes_clean.csv"
-  master <- read_csv(csv_path, show_col_types = FALSE) %>%
-    mutate(
-      severity_ok     = valid_survival,
-      flight_type_grp = flight_category,
-      yom_clean       = if_else(yom >= 1900 & yom <= year, yom, NA_real_),
-      aircraft_age    = if_else((year - yom_clean) <= 80, year - yom_clean, NA_real_),
-      era             = factor(era, levels = c("1918-1949", "1950-1979", "1980-2009", "2010-2026"))
-    )
-}
+#Load shared dataset
+master <- read_rds("~/GitHub/Aircraft-Crashes/data/clean/crashes_clean.rds") %>%
+  mutate(
+    severity_ok     = valid_survival,
+    flight_type_grp = flight_category,
+    yom_clean       = if_else(yom >= 1900 & yom <= year, yom, NA_real_),
+    aircraft_age    = if_else((year - yom_clean) <= 80, year - yom_clean, NA_real_),
+    era             = factor(era, levels = c("1918-1949", "1950-1979", "1980-2009", "2010-2026"))
+  )
 ```
 
-###1: Coverage Check
+##2: Coverage Check
 
 Before modeling severity, we restrict to rows with usable occupant counts (`severity_ok == TRUE`, $n = 23,970$) and verify how often plausible aircraft ages (`0–80` years) are recorded in each era.
 
 ```{r coverage-check}
-# Base sample: rows with valid occupant counts (n = 23,970)
+#Base sample: rows with valid occupant counts (n = 23,970)
 q2_all <- master %>%
   filter(severity_ok)
 
 cat("Rows with valid occupant counts (q2_all):", nrow(q2_all), "\n")
 cat("Rows with valid occupants & clean age (0-80):", sum(!is.na(q2_all$aircraft_age)), "\n")
 
-# Step 1: Coverage check by era (including pre-1950)
+#Step 1: Coverage check by era (including pre-1950)
 q2_coverage <- q2_all %>%
   group_by(era) %>%
   summarise(
@@ -99,7 +88,7 @@ knitr::kable(
 )
 write_csv(q2_coverage, "output/tables/q2_coverage_by_era.csv")
 
-# Check pre-1950 age concentration (why pre-1950 is excluded from main models)
+#Check pre-1950 age concentration (why pre-1950 is excluded from main models)
 q2_pre1950_check <- q2_all %>%
   filter(year < 1950, !is.na(aircraft_age)) %>%
   summarise(
@@ -114,7 +103,7 @@ print(q2_pre1950_check)
 Valid aircraft age (`0–80` years) is known for 60% of pre-1950 crashes with usable occupant counts (`4,264 / 7,090`), rising to 87% in `1950–1979` (`6,738 / 7,776`) and 98% in both `1980–2009` (`6,839 / 7,001`) and `2010–2026` (`2,051 / 2,103`). Because 88% (`3,759 / 4,264`) of recorded pre-1950 aircraft were five years old or younger, illustrating limit in age variation, we kept the pre-1950 rows only for the above coverage check and chose to focus the main analysis on 1950–2026 ($n = 15,628$), where more data was available.
 
 ```{r prep-main-sample}
-# Main analysis sample: 1950 onward with non-missing aircraft_age (n = 15,628)
+#Main analysis sample: 1950 onward with non-missing aircraft_age (n = 15,628)
 q2 <- q2_all %>%
   filter(!is.na(aircraft_age), year >= 1950) %>%
   mutate(
@@ -131,10 +120,10 @@ cat("Main Q2 analysis sample (1950+, n):", nrow(q2), "\n")
 
 ---
 
-###2: Distribution of Aircraft Age
+###3: Distribution of Aircraft Age
 
 ```{r age-histogram}
-# Summary statistics for aircraft age in the main 1950-2026 sample
+#Summary statistics for aircraft age in the main 1950-2026 sample
 q2_age_summary <- q2 %>%
   summarise(
     n      = n(),
@@ -147,7 +136,7 @@ q2_age_summary <- q2 %>%
   )
 knitr::kable(q2_age_summary, caption = "Table 2.2: Summary of aircraft age at crash (1950-2026)")
 
-# Histogram matching presentation color scheme (#3B8BC2 sky blue, #152D3D slate)
+#Histogram matching presentation color scheme (#3B8BC2 sky blue, #152D3D slate)
 p_hist <- ggplot(q2, aes(x = aircraft_age)) +
   geom_histogram(binwidth = 2, fill = "#3B8BC2", colour = "white", linewidth = 0.25) +
   geom_vline(xintercept = median(q2$aircraft_age), linetype = "dashed",
@@ -174,10 +163,10 @@ Within `1950–2026`, aircraft age at crash is right-skewed with a median of 15 
 
 ---
 
-##3: Raw Relationship Between Aircraft Age and Severity
+##4: Raw Relationship Between Aircraft Age and Severity
 
 ```{r raw-relationship}
-# Compute % crashes with no survivors and mean share killed by age_bin
+#Compute % crashes with no survivors and mean share killed by age_bin
 q2_raw_tbl <- q2 %>%
   group_by(age_bin) %>%
   summarise(
@@ -198,7 +187,7 @@ knitr::kable(
 )
 write_csv(q2_raw_tbl, "output/tables/q2_raw_severity_by_age.csv")
 
-# Bar chart of raw % no survivors across age bins
+#Bar chart of raw % no survivors across age bins
 p_bar <- ggplot(q2_raw_tbl, aes(x = age_bin, y = pct_all_killed)) +
   geom_col(fill = "#152D3D", width = 0.58) +
   geom_text(
@@ -221,10 +210,10 @@ The raw pattern shows crashes of older aircraft were less likely to kill everyon
 
 ---
 
-##4: Analyzing by Crash Era
+##5: Analyzing by Crash Era
 
 ```{r confounder-check}
-# Compare median aircraft age and severity across eras
+#Compare median aircraft age and severity across eras
 q2_era_age <- q2 %>%
   group_by(era) %>%
   summarise(
@@ -242,11 +231,11 @@ knitr::kable(
   caption   = "Table 2.4: Aircraft age and crash severity by era (1950-2026)"
 )
 
-# Pearson correlation between aircraft age and crash year
+#Pearson correlation between aircraft age and crash year
 cor_res <- cor.test(q2$aircraft_age, q2$year)
 print(cor_res)
 
-# Boxplot of aircraft age across eras
+#Boxplot of aircraft age across eras
 p_box <- ggplot(q2, aes(x = era, y = aircraft_age)) +
   geom_boxplot(fill = "#3B8BC2", alpha = 0.75, colour = "#152D3D", outlier.alpha = 0.25) +
   labs(
@@ -264,10 +253,10 @@ Crash era strongly confounds the raw relationship. Aircraft age correlates posit
 
 ---
 
-##5: Within-Era Stratification
+##6: Within-Era Stratification
 
 ```{r era-stratification}
-# Stratify by era and age_bin; retain cells with n >= 100 for plotting/interpretation
+#Stratify by era and age_bin; retain cells with n >= 100 for plotting/interpretation
 q2_strat <- q2 %>%
   group_by(era, age_bin) %>%
   summarise(
@@ -288,7 +277,7 @@ knitr::kable(
 )
 write_csv(q2_strat, "output/tables/q2_stratified_by_era.csv")
 
-# Era-stratified line chart (% crashes with no survivors)
+#Era-stratified line chart (% crashes with no survivors)
 p_strat <- q2_strat %>%
   filter(n >= 100) %>%
   ggplot(aes(x = age_bin, y = pct, colour = era, group = era)) +
@@ -312,7 +301,7 @@ ggsave("output/figures/q2_era_stratified_line.png", p_strat, width = 7, height =
 ```
 
 ```{r optional-fatality-prop-check}
-# Optional robustness check (Step 8): Repeat stratification with mean share killed (fatality_prop)
+#Optional robustness check (Step 8): Repeat stratification with mean share killed (fatality_prop)
 p_strat_prop <- q2_strat %>%
   filter(n >= 100) %>%
   ggplot(aes(x = age_bin, y = mean_share_killed, colour = era, group = era)) +
@@ -339,13 +328,13 @@ Every cell exceeds $n = 100$. Within `1950–1979` (`50%` down to `36%`) and `19
 
 ---
 
-##6: Logistic Regression Models (Unadjusted vs. Adjusted)
+##7: Logistic Regression Models (Unadjusted vs. Adjusted)
 
 ```{r logistic-models}
-# Model A: Unadjusted effect of age (scaled per +10 years)
+#Model A: Unadjusted effect of age (scaled per +10 years)
 mA <- glm(all_killed ~ I(aircraft_age / 10), data = q2, family = binomial)
 
-# Model B: Adjusted for era and flight category
+#Model B: Adjusted for era and flight category
 mB <- glm(all_killed ~ I(aircraft_age / 10) + era + flight_type_grp,
           data = q2, family = binomial)
 
@@ -371,10 +360,10 @@ In Model A ($n = 15,628$), each additional 10 years of aircraft age is associate
 
 ---
 
-##7: Link back to the Main Question
+##8: Link back to the Main Question
 
 ```{r link-to-main-question}
-# Median aircraft age and severity by decade (1950s-2020s)
+#Median aircraft age and severity by decade (1950s-2020s)
 q2_decade <- q2 %>%
   group_by(decade) %>%
   summarise(
@@ -392,7 +381,7 @@ knitr::kable(
 )
 write_csv(q2_decade, "output/tables/q2_decade_summary.csv")
 
-# Line chart of median aircraft age by decade
+#Line chart of median aircraft age by decade
 p_decade <- ggplot(q2_decade, aes(x = factor(decade), y = median_age, group = 1)) +
   geom_line(linewidth = 1.1, colour = "#0D9488") +
   geom_point(size = 2.6, colour = "#0D9488") +
@@ -421,3 +410,6 @@ Across decades, the median age of crashed aircraft rose steadily from 7 years in
 
 **Limitations:**
 These results measure survivability given a crash, not flight risk per hour, and likely reflect survivor bias (well-maintained commercial airframes remain in service longer than poorly performing designs).
+
+**AI Usage Statement:**
+Gemini was utilized in the formatting of the graphs to match presentation style, as well as to translate code to the rmd file, to which my personal analysis was then sandwiched (I got turned around in github again and it made everything unnecessarily hard haha).
