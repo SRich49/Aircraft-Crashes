@@ -1,0 +1,116 @@
+---
+title: "Conclusion: Have plane crashes become more survivable over time, and what explains the change?"
+author: "Brian Fischer, Naomi Woerner, Sydney Rich, Shane McCarthy"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+---
+
+```{r concl-setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+```
+
+```{r concl-data, include = FALSE}
+# The conclusion uses the tables saved by the other sections, so its numbers
+# always match theirs. Knit naomi_overall_trend.Rmd and q1-q4 first
+# (or knit full_report.Rmd, which runs everything in order).
+library(tidyverse)
+library(here)
+
+tbl <- function(name) read_csv(here("output", "tables", paste0(name, ".csv")),
+                               show_col_types = FALSE)
+
+overall  <- tbl("overall_trend")
+q1_mix   <- tbl("q1_mix_adjusted")
+q2_model <- tbl("q2_modelB_odds_ratios")
+q2_dec   <- tbl("q2_decade_summary")
+q3_mix   <- tbl("q3_mix_adjusted")
+q3_cause <- tbl("q3_cause_summary")
+q3_in    <- tbl("q3_within_cause_1950s_2010s")
+q4_mix   <- tbl("q4_mix_adjusted")
+
+# Short names for the numbers used in the text below
+ov    <- function(d) overall$pct_no_survivors[overall$decade == d]
+adj   <- function(tab, d, fixed = TRUE) {
+  tab$pct[tab$decade == d & (tab$series != "Actual") == fixed]
+}
+age   <- function(d) q2_dec$median_age[q2_dec$decade == d]
+age_or <- function(col = "estimate") {
+  format(q2_model[[col]][q2_model$term == "I(aircraft_age/10)"], nsmall = 2)
+}
+cause <- function(c) q3_cause$pct_no_survivors[q3_cause$cause == c]
+within <- function(c, d) q3_in$pct[q3_in$cause == c & q3_in$decade == d]
+```
+
+## Answer to the main question
+
+**Yes, crashes have become more survivable, but mainly since the 1990s.** The
+share of crashes with no survivors stayed around half from the 1940s
+(`r ov(1940)`%) to the 1980s (`r ov(1980)`%), then fell to `r ov(2010)`% in the
+2010s. Because the data contains only crashes and never the number of flights,
+this means that a crash, once it happened, became more likely to leave
+survivors. It does not show that flying itself became safer.
+
+## What explains the change
+
+| Possible explanation | Section | Helps explain the trend? |
+|---|---|---|
+| **When** crashes happen (flight phase) | Q1 | Yes, in part |
+| **Age** of the aircraft | Q2 | No |
+| **Why** crashes happen (recorded cause) | Q3 | No, works slightly against it |
+| **Where** crashes happen (terrain, region) | Q4 | Yes, in part |
+
+**When and where crashes happen (Q1 and Q4).** Over time, fewer crashes happened
+in flight and in mountains, and more happened during landing/approach and near
+airports, where people are much more likely to survive. Holding the 1950s mix
+fixed, the 2010s would have had about `r adj(q1_mix, 2010)`% of crashes with no
+survivors with the 1950s phase mix (Q1) and about `r adj(q4_mix, 2010)`% with
+the 1950s terrain mix (Q4), instead of the actual `r adj(q1_mix, 2010, FALSE)`%.
+Landing crashes are mostly near airports, so these two results largely describe
+the same shift. It is the clearest explanation for the trend that we found.
+
+**Aircraft age (Q2).** The aircraft that crashed got much older: the median age
+rose from `r age(1950)` years in the 1950s to `r age(2010)` years in the 2010s.
+But older aircraft were not deadlier: with era and flight type held constant,
+each extra 10 years of age came with slightly *lower* odds of no survivors
+(odds ratio `r age_or()`, 95% CI `r age_or("conf.low")`-`r age_or("conf.high")`).
+Fleet aging therefore does not explain the improvement.
+
+**Recorded cause (Q3).** The cause mix shifted from technical failure towards
+human factor, and human-factor crashes are more often deadly
+(`r cause("Human factor")`% with no survivors vs. `r cause("Technical failure")`%
+for technical failure). Holding the 1950s cause mix fixed changes the 2010s
+figure very little (`r adj(q3_mix, 2010)`% vs. the actual
+`r adj(q3_mix, 2010, FALSE)`%), so the cause mix does not explain the
+improvement. Instead, crashes of the same cause became more survivable:
+human-factor crashes went from `r within("Human factor", 1950)`% to
+`r within("Human factor", 2010)`% with no survivors, and technical failures from
+`r within("Technical failure", 1950)`% to `r within("Technical failure", 2010)`%,
+between the 1950s and the 2010s.
+
+**Change within groups.** The shift in when and where crashes happen does not
+explain everything. Even with the 1950s phase or terrain mix held fixed, the
+share of crashes with no survivors fell after peaking in the 1980s
+(`r adj(q1_mix, 1980)`% to `r adj(q1_mix, 2010)`% with the phase mix fixed,
+`r adj(q4_mix, 1980)`% to `r adj(q4_mix, 2010)`% with the terrain mix fixed). So
+since the 1980s, crashes have also become more survivable within the same phase,
+terrain and cause.
+
+## Overall
+
+Crashes have become more survivable since the 1990s for two reasons. First, more
+crashes now happen during landing and near airports and fewer happen in flight
+or in mountains. Second, crashes in the same phase, terrain and cause became
+more survivable over time. Older aircraft and the changing mix of causes do not
+explain the improvement.
+
+## Limits
+
+- The data records crashes, not flights, so it describes how survivable a crash
+  was. It cannot say whether flying became safer per flight.
+- Some variables are missing for part of the data (aircraft age, recorded cause,
+  coordinates), and coverage is weaker for early decades and for the 2020s.
+- The categories are broad labels from the source, and each crash has only one
+  recorded phase, site and cause.
+- All results are associations from observational data, not proof of cause.

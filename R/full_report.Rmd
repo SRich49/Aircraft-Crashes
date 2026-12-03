@@ -1,0 +1,2027 @@
+---
+title: "Have plane crashes become more survivable over time, and what explains the change?"
+author: "Brian Fischer, Naomi Woerner, Sydney Rich, Shane McCarthy"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    toc_float: true
+    code_folding: hide
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.align = "center", fig.width = 7, fig.height = 4.5)
+```
+
+# About this report
+
+This report combines the group's five analyses into one document. Each section
+below was written by the author named at its start, and its text and code are
+kept as written in that author's own file:
+
+| Section | Author |
+|---|---|---|
+| Overall trend | Naomi Woerner |
+| Q1: Flight phase | Brian Fischer |
+| Q2: Aircraft age | Sydney Rich |
+| Q3: Crash causes | Shane McCarthy |
+| Q4: Region and terrain | Naomi Woerner |
+
+- **Input:** `data/clean/crashes_clean.rds` (built by `R/01_clean.R`; run that first)
+- **Output:** figures in `output/figures/`, tables in `output/tables/`
+
+# Shared setup
+
+Packages and slide style used by every section. Each section then adds its own
+`save_fig()` helper (so figure names keep their `q1_` ... `q4_` prefix) and its
+own colours.
+
+```{r packages}
+# Run once if needed:
+# install.packages(c("tidyverse", "here", "broom", "maps", "showtext"))
+
+library(tidyverse)
+library(here)
+library(broom)   # tidy model output (odds ratios with confidence intervals)
+```
+
+Colors and font of the group's slide template. One theme for every figure:
+navy text, light blue grid lines, transparent background so the figures sit
+directly on the slide background.
+
+```{r style}
+navy  <- "#13394F"   # titles and text
+blue  <- "#3992C8"
+teal  <- "#5C8988"
+light <- "#C8EAFF"
+grid  <- "#A9CDE6"
+sand  <- "#D6D4B2"
+
+# Lexend Deca, the template's body font, downloaded from Google Fonts.
+# If showtext is not installed or there is no internet, R's default font is used.
+slide_font <- "sans"
+if (requireNamespace("showtext", quietly = TRUE)) {
+  font_ok <- tryCatch({ sysfonts::font_add_google("Lexend Deca", "Lexend Deca"); TRUE },
+                      error = function(e) FALSE)
+  if (font_ok) {
+    showtext::showtext_auto()
+    showtext::showtext_opts(dpi = 300)   # same resolution as ggsave below
+    slide_font <- "Lexend Deca"
+  }
+}
+
+slide_theme <-
+  theme_minimal(base_size = 10, base_family = slide_font) +
+    theme(text              = element_text(colour = navy),
+          axis.text         = element_text(colour = navy),
+          plot.title        = element_text(size = 11, hjust = 0.5),
+          plot.title.position = "plot",
+          panel.grid.major  = element_line(colour = grid, linewidth = 0.3),
+          panel.grid.minor  = element_blank(),
+          legend.position   = "bottom",
+          plot.background   = element_rect(fill = "transparent", colour = NA),
+          panel.background  = element_rect(fill = "transparent", colour = NA),
+          legend.background = element_rect(fill = "transparent", colour = NA))
+theme_set(slide_theme)
+label_size <- 10 / .pt   # data labels in 10 pt, like the slides
+
+dir.create(here("output", "figures"), recursive = TRUE, showWarnings = FALSE)
+dir.create(here("output", "tables"),  recursive = TRUE, showWarnings = FALSE)
+```
+
+# Results {.tabset .tabset-pills}
+
+Click a tab to see one analysis. Code is hidden by default: use the
+**Code** buttons to show it, or the menu at the top right to show all code.
+
+## Overall trend
+
+**Have plane crashes become more survivable over time?**
+
+
+*Author: Naomi Woerner*
+
+**Purpose:** the overall trend figure for the start of the results. It is not
+part of any one subquestion: it shows the share of crashes with no survivors,
+by decade, which Q1-Q4 then try to explain.
+
+- **Input:** `data/clean/crashes_clean.rds` (built by `R/01_clean.R`; run that first)
+- **Output:** `output/figures/overall_trend.png`, `output/tables/overall_trend.csv`
+
+**Wording rule for the report:** the data contains only crashes, never the number
+of flights. Everything below describes severity given that a crash happened. Therefore, data can not claim that flights have become safer, only that crashes became more survivable.
+
+### 1. Share of crashes with no survivors, by decade
+
+Decades 1920s-2010s only: the 1910s (1918-1919) and 2020s (2020-2026) are
+incomplete decades with only few usable crashes.
+
+```{r trend-data}
+crashes <- read_rds(here("data", "clean", "crashes_clean.rds"))
+
+overall <- crashes |>
+  filter(valid_survival, decade >= 1920, decade <= 2010) |>
+  group_by(decade) |>
+  summarise(n = n(),
+            pct_no_survivors = round(mean(all_killed) * 100))
+
+overall                 # 52% in the 1940s and 1980s, 39% in the 2010s
+sum(overall$n)          # crashes used
+write_csv(overall, here("output", "tables", "overall_trend.csv"))
+```
+
+```{r trend-overall-plot, fig.width = 6.2, fig.height = 3.8}
+p_overall <- ggplot(overall, aes(decade, pct_no_survivors)) +
+  geom_line(colour = navy, linewidth = 1) +
+  geom_point(colour = navy, size = 2) +
+  geom_text(aes(label = paste0(pct_no_survivors, "%")), vjust = -1.2,
+            size = 10 / .pt, colour = navy, family = slide_font) +
+  scale_x_continuous(breaks = seq(1920, 2010, 10),
+                     labels = paste0(seq(1920, 2010, 10), "s")) +
+  scale_y_continuous(limits = c(30, 60), breaks = seq(30, 60, 10),
+                     labels = function(x) paste0(x, "%")) +
+  labs(x = "Decade", y = "% of crashes with no survivors",
+       title = "% of crashes with no survivors, by decade") +
+  theme(panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(size = 8))
+p_overall
+
+ggsave(here("output", "figures", "overall_trend.png"), p_overall,
+       width = 6.2, height = 3.8, dpi = 300, bg = "transparent")
+```
+
+### 2. Interpretation
+
+```{r trend-interp-numbers, include = FALSE}
+pct <- function(d) overall$pct_no_survivors[overall$decade == d]
+```
+
+Based on `r scales::comma(sum(overall$n))` crashes with usable occupant data,
+the share of crashes with no survivors did not fall steadily. It stayed around
+half from the 1940s (`r pct(1940)`%) to the 1980s (`r pct(1980)`%), then
+dropped to `r pct(2010)`% in the 2010s. Crashes have therefore become more
+survivable, but mainly since the 1990s. Q1-Q4 examine what explains this
+change: when crashes happen (Q1), the age of the aircraft (Q2), their causes
+(Q3) and where they happen (Q4).
+
+## Q1: Flight phase
+
+**Does flight phase relate to how deadly a crash is?**
+
+
+*Author: Brian Fischer*
+
+**Question:** Does the phase of flight in which a crash happens relate to how
+deadly it is? Examined from several angles.
+
+**Link to the main question** ("Have plane crashes become more survivable over
+time, and what explains the change?"): Q1 tests whether a shift in WHEN crashes
+happen (fewer in flight, more during landing) helps explain the change in
+survivability.
+
+- **Input:** `data/clean/crashes_clean.rds` (built by `R/01_clean.R`, never edited here)
+- **Output:** figures in `output/figures/q1_*.png`, tables in `output/tables/q1_*.csv`
+
+**Wording rule for the report:** the data contains only crashes, never the number
+of flights. Everything below describes severity GIVEN that a crash happened.
+Say "associated with" / "consistent with", never "safer", "riskier" or "caused".
+
+```{r q1-style}
+# Small helper so every figure is saved the same way
+save_fig <- function(name, plot, width = 7, height = 4.5) {
+  ggsave(here("output", "figures", paste0("q1_", name, ".png")),
+         plot, width = width, height = height, dpi = 300, bg = "transparent")
+}
+
+# Colours for the four phases, used in every phase chart
+phase_cols <- c("Ground" = sand, "Takeoff" = teal,
+                "In flight" = navy, "Landing/approach" = blue)
+```
+
+### 1. Read the data and build the Q1 variables
+
+Shared variables (`phase`, `all_killed`, `fatality_prop`, `outcome`, `era`,
+`flight_category`) come from `R/01_clean.R`. Only Q1-specific choices are made
+here, in our own copy:
+
+- Keep crashes usable for severity (`valid_survival == TRUE`) with a known phase.
+- Longer phase labels for the slides ("Flight" becomes "In flight", "Landing"
+  becomes "Landing/approach"); the groups themselves are unchanged.
+- Landing/approach is the reference level for the model: it is the largest
+  group after in-flight and the one with the lowest severity among airborne phases.
+
+```{r q1-data}
+crashes <- read_rds(here("data", "clean", "crashes_clean.rds"))
+
+q1 <- crashes |>
+  filter(valid_survival, !is.na(phase)) |>
+  mutate(phase = fct_recode(phase, "In flight" = "Flight",
+                            "Landing/approach" = "Landing"),
+         outcome = factor(outcome, levels = c("No fatalities", "Some survivors",
+                                              "No survivors")))
+
+# Rows used, and why rows were left out (report these numbers)
+c(all             = nrow(crashes),
+  valid_survival  = sum(crashes$valid_survival),
+  q1_known_phase  = nrow(q1),
+  dropped_no_phase = sum(crashes$valid_survival & is.na(crashes$phase)))
+```
+
+### 2. Severity by flight phase, examined from several angles
+
+#### 2a. Summary table
+
+```{r q1-summary}
+phase_tbl <- q1 |>
+  group_by(phase) |>
+  summarise(n = n(),
+            pct_no_survivors  = round(mean(all_killed) * 100),
+            pct_no_fatalities = round(mean(outcome == "No fatalities") * 100),
+            mean_share_killed = round(mean(fatality_prop), 2))
+phase_tbl
+write_csv(phase_tbl, here("output", "tables", "q1_phase_summary.csv"))
+```
+
+The Ground group is small (`r phase_tbl$n[phase_tbl$phase == "Ground"]` crashes),
+so its numbers are less precise than the others.
+
+#### 2b. Angle 1 (100% stacked bar): the full outcome mix by phase
+
+Shows the whole mix of outcomes, not only one number. Category labels include n.
+
+```{r q1-stacked, fig.width = 4.4, fig.height = 3.2}
+outcome_mix <- q1 |>
+  count(phase, outcome) |>
+  group_by(phase) |>
+  mutate(share = n / sum(n)) |>
+  ungroup()
+
+phase_labels <- phase_tbl |>
+  mutate(lab = paste0(phase, " (n=", scales::comma(n), ")")) |>
+  select(phase, lab) |>
+  deframe()
+
+p_stacked <- ggplot(outcome_mix, aes(share, fct_rev(phase), fill = outcome,
+                                     group = outcome)) +
+  geom_col(width = 0.69) +
+  geom_text(aes(label = if_else(share >= 0.08, scales::percent(share, accuracy = 1), ""),
+                colour = outcome == "No fatalities"),
+            position = position_stack(vjust = 0.5),
+            size = label_size, family = slide_font, show.legend = FALSE) +
+  scale_colour_manual(values = c(`TRUE` = navy, `FALSE` = "white")) +
+  scale_fill_manual(values = c("No fatalities"  = light,
+                               "Some survivors" = blue,
+                               "No survivors"   = navy),
+                    breaks = c("No survivors", "Some survivors", "No fatalities")) +
+  scale_x_continuous(labels = scales::percent, expand = expansion(mult = c(0, 0.02))) +
+  scale_y_discrete(labels = phase_labels) +
+  labs(x = "Share of crashes", y = NULL, fill = NULL,
+       title = "Crash outcome by flight phase") +
+  theme(panel.grid.major.y = element_blank(),
+        legend.text = element_text(size = 7.5),
+        legend.key.size = unit(0.8, "lines"))
+p_stacked
+save_fig("phase_stacked", p_stacked, width = 4.4, height = 3.2)
+```
+
+#### 2c. Angle 2 (faceted histogram): shape of the share killed
+
+The share of occupants killed is mostly 0 or 1, so a mean hides the shape.
+One panel per phase.
+
+```{r q1-histogram, fig.width = 3.85, fig.height = 3.95}
+# share of crashes where nobody or everybody died
+q1 |> summarise(pct_0_or_1 = round(mean(fatality_prop %in% c(0, 1)) * 100))
+
+p_hist <- ggplot(q1, aes(fatality_prop)) +
+  geom_histogram(binwidth = 0.1, boundary = 0, fill = blue) +
+  facet_wrap(~ phase, scales = "free_y") +
+  scale_x_continuous(breaks = c(0, 0.5, 1), labels = scales::percent) +
+  labs(x = "Share of occupants killed", y = "Crashes",
+       title = "Share of occupants killed, by phase") +
+  theme(strip.text = element_text(colour = navy))
+p_hist
+save_fig("phase_histogram", p_hist, width = 3.85, height = 3.95)
+```
+
+#### 2d. Chi-square test and Cramér's V
+
+With about 24,000 rows almost any difference is "significant", so the
+percentages and Cramér's V (effect size, 0 = no association, 1 = perfect) are
+reported next to the p-value. Same helper as Q4, so the values can be compared
+with terrain (0.32) and region (0.07).
+
+```{r q1-chisq}
+cramers_v <- function(tab) {
+  chi <- suppressWarnings(chisq.test(tab, correct = FALSE))
+  as.numeric(sqrt(chi$statistic / (sum(tab) * (min(dim(tab)) - 1))))
+}
+
+tab_phase <- table(q1$phase, q1$all_killed)
+chisq.test(tab_phase)
+cramers_v(tab_phase)
+```
+
+#### 2e. Angle 3 (heatmap): does the ranking hold in every era?
+
+Checks whether the pattern holds over 100 years or comes from one period.
+n is printed in each tile so small cells (Ground) are visible.
+
+```{r q1-heatmap, fig.width = 3.55, fig.height = 3.55}
+era_tbl <- q1 |>
+  group_by(era, phase) |>
+  summarise(pct = mean(all_killed) * 100, n = n(), .groups = "drop")
+era_tbl |>
+  select(-n) |>
+  mutate(pct = round(pct)) |>
+  pivot_wider(names_from = era, values_from = pct)
+write_csv(era_tbl, here("output", "tables", "q1_phase_by_era.csv"))
+
+p_heat <- ggplot(era_tbl, aes(era, fct_rev(phase), fill = pct)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = paste0(round(pct), "%\nn=", scales::comma(n)),
+                colour = pct >= 55), size = 2.8, family = slide_font,
+            show.legend = FALSE) +
+  scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = navy)) +
+  scale_fill_gradient(low = "#E8F5FF", high = navy, limits = c(0, 100),
+                      name = "% no\nsurvivors") +
+  scale_x_discrete(labels = function(x) sub("-", "-\n", x)) +
+  labs(x = "Era", y = NULL,
+       title = "% of crashes with no survivors") +
+  theme(panel.grid = element_blank(),
+        legend.position = "none")   # every tile is labelled, so no colour key
+p_heat
+save_fig("phase_era_heatmap", p_heat, width = 3.55, height = 3.55)
+```
+
+### 3. Logistic model: phase with era and flight type held constant
+
+Checks whether phase still matters when era and flight type are held constant
+(for example, military crashes may be both more often in flight and more
+deadly). Reference levels: Landing/approach, 1918-1949 and Scheduled passenger
+(the same era and flight-type references as Q4).
+
+```{r q1-model}
+q1_model <- q1 |>
+  filter(!is.na(flight_category)) |>
+  mutate(phase = relevel(factor(phase, levels = levels(q1$phase)),
+                         ref = "Landing/approach"),
+         flight_category = relevel(factor(flight_category),
+                                   ref = "Scheduled passenger"))
+
+m1 <- glm(all_killed ~ phase + era + flight_category,
+          data = q1_model, family = binomial)
+
+nobs(m1)   # rows used; report this number
+
+or_tbl <- tidy(m1, exponentiate = TRUE, conf.int = TRUE) |>
+  filter(term != "(Intercept)") |>
+  mutate(across(c(estimate, conf.low, conf.high), ~ round(.x, 2)),
+         p.value = signif(p.value, 2))
+or_tbl
+write_csv(or_tbl, here("output", "tables", "q1_model_odds_ratios.csv"))
+
+# Does the phase effect shrink once era and flight type are held constant?
+m0 <- glm(all_killed ~ phase, data = q1_model, family = binomial)
+tidy(m0, exponentiate = TRUE) |>
+  filter(str_detect(term, "^phase")) |>
+  select(term, unadjusted = estimate) |>
+  left_join(or_tbl |> select(term, adjusted = estimate), by = "term") |>
+  mutate(unadjusted = round(unadjusted, 2))
+
+# Which block of variables adds most to the model? (likelihood-ratio test)
+drop1(m1, test = "Chisq")
+```
+
+```{r q1-or-plot, fig.width = 5.98, fig.height = 3.8}
+# Slide version: phase odds ratios as bars (as on the Q4 model slide)
+p_or_bar <- or_tbl |>
+  filter(str_detect(term, "^phase")) |>
+  mutate(label = str_remove(term, "^phase")) |>
+  ggplot(aes(estimate, reorder(label, estimate))) +
+  geom_col(fill = navy, width = 0.69) +
+  geom_text(aes(label = paste0(if_else(estimate < 1, format(round(estimate, 2), nsmall = 2),
+                                       format(round(estimate, 1), nsmall = 1)), "x")),
+            hjust = -0.25, size = label_size, colour = navy, family = slide_font) +
+  scale_x_continuous(limits = c(0, 4), breaks = 0:4,
+                     labels = function(x) paste0(x, "x"),
+                     expand = expansion(mult = c(0, 0.02))) +
+  labs(x = "Odds ratio (1x = same odds as landing/approach)", y = "Flight phase",
+       title = "Odds of no survivors vs. landing/approach") +
+  theme(panel.grid.major.y = element_blank())
+p_or_bar
+save_fig("model_odds_ratios", p_or_bar, width = 5.98, height = 3.8)
+```
+
+### 4. Link to the main question
+
+Did the phase mix change over time, and did severity change within each phase?
+Decades 1920s-2010s, as in the other sections.
+
+```{r q1-link-data}
+q1_t <- q1 |> filter(decade >= 1920, decade <= 2010)
+
+phase_mix_tbl <- q1_t |>
+  count(decade, phase) |>
+  group_by(decade) |>
+  mutate(pct = round(n / sum(n) * 100)) |>
+  ungroup()
+phase_mix_tbl |> filter(phase == "In flight")          # 62% in the 1940s, 27% in the 2010s
+phase_mix_tbl |> filter(phase == "Landing/approach")   # 22% in the 1940s, 48% in the 2010s
+write_csv(phase_mix_tbl, here("output", "tables", "q1_phase_mix_by_decade.csv"))
+```
+
+#### 4a. Phase mix by decade (100% stacked bar)
+
+```{r q1-mix, fig.width = 3.65, fig.height = 3.65}
+p_mix <- ggplot(q1_t, aes(factor(decade), fill = fct_rev(phase))) +
+  geom_bar(position = "fill", width = 0.77) +
+  scale_y_continuous(labels = scales::percent, breaks = seq(0, 1, 0.2),
+                     expand = expansion(mult = c(0, 0.01))) +
+  scale_fill_manual(values = phase_cols, breaks = names(phase_cols)) +
+  labs(x = "Decade", y = "Share of crashes", fill = NULL,
+       title = "When crashes happened") +
+  scale_x_discrete(labels = function(x) paste0("'", substr(x, 3, 4))) +
+  theme(panel.grid.major.x = element_blank()) +
+  guides(fill = guide_legend(nrow = 2))
+p_mix
+save_fig("phase_mix_by_decade", p_mix, width = 3.65, height = 3.65)
+```
+
+#### 4b. % no survivors within each phase, by decade (line chart)
+
+If the mix in 4a changes while these lines stay flat, the overall change comes
+from WHEN crashes happen, not from crashes in the same phase becoming more
+survivable. Points with fewer than 30 crashes are dropped (this removes Ground).
+
+```{r q1-trend, fig.width = 7, fig.height = 4.5}
+phase_trend <- q1_t |>
+  group_by(decade, phase) |>
+  summarise(pct = mean(all_killed) * 100, n = n(), .groups = "drop") |>
+  filter(n >= 30)
+write_csv(phase_trend, here("output", "tables", "q1_phase_trend_by_decade.csv"))
+
+phase_trend |>
+  select(-n) |>
+  mutate(pct = round(pct)) |>
+  pivot_wider(names_from = phase, values_from = pct)
+
+p_trend <- ggplot(phase_trend, aes(decade, pct, colour = phase)) +
+  geom_line() +
+  geom_point() +
+  scale_colour_manual(values = phase_cols) +
+  scale_x_continuous(breaks = seq(1920, 2010, 10)) +
+  scale_y_continuous(limits = c(0, 100)) +
+  labs(x = "Decade", y = "% of crashes with no survivors", colour = "Flight phase",
+       title = "Crashes with no survivors within each phase, by decade",
+       caption = "Points based on fewer than 30 crashes left out.")
+p_trend
+save_fig("phase_trend_by_decade", p_trend)   # for the report
+```
+
+#### 4c. Hold the phase mix fixed
+
+Recompute each decade's % no survivors as if every decade had the 1950s phase
+mix (a weighted average, not a model; same method and baseline as Q4). If the
+adjusted line falls less than the actual line, part of the drop comes from the
+shift in when crashes happen.
+
+```{r q1-adjusted, fig.width = 4.5, fig.height = 3.6}
+mix_1950 <- q1_t |>
+  filter(decade == 1950) |>
+  count(phase) |>
+  mutate(w = n / sum(n)) |>
+  select(phase, w)
+
+adjusted <- q1_t |>
+  filter(decade >= 1950) |>
+  group_by(decade, phase) |>
+  summarise(rate = mean(all_killed), .groups = "drop") |>
+  inner_join(mix_1950, by = "phase") |>
+  group_by(decade) |>
+  summarise(pct = sum(rate * w) * 100) |>
+  mutate(series = "1950s phase mix held fixed")
+
+actual <- q1_t |>
+  filter(decade >= 1950) |>
+  group_by(decade) |>
+  summarise(pct = mean(all_killed) * 100) |>
+  mutate(series = "Actual")
+
+mix_compare <- bind_rows(actual, adjusted) |> mutate(pct = round(pct))
+mix_compare |> pivot_wider(names_from = series, values_from = pct)
+write_csv(mix_compare, here("output", "tables", "q1_mix_adjusted.csv"))
+
+p_adjusted <- mix_compare |>
+  mutate(series = factor(series, levels = c("Actual", "1950s phase mix held fixed"))) |>
+  ggplot(aes(decade, pct, colour = series)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  scale_colour_manual(values = c("Actual" = navy, "1950s phase mix held fixed" = blue)) +
+  scale_x_continuous(breaks = seq(1950, 2010, 10), labels = function(x) paste0(x, "s")) +
+  scale_y_continuous(limits = c(35, 60), breaks = seq(35, 60, 5),
+                     labels = function(x) paste0(x, "%")) +
+  labs(x = "Decade", y = "% of crashes with no survivors", colour = NULL,
+       title = "% of crashes with no survivors") +
+  theme(axis.text.x = element_text(size = 8)) +
+  guides(colour = guide_legend(ncol = 1))
+p_adjusted
+save_fig("mix_adjusted", p_adjusted, width = 4.5, height = 3.6)
+```
+
+### 5. Interpretation
+
+**All angles agree on the same ranking.** Crashes in flight were the most likely
+to leave no survivors (`r phase_tbl$pct_no_survivors[phase_tbl$phase == "In flight"]`%),
+followed by takeoff (`r phase_tbl$pct_no_survivors[phase_tbl$phase == "Takeoff"]`%),
+landing/approach (`r phase_tbl$pct_no_survivors[phase_tbl$phase == "Landing/approach"]`%)
+and ground crashes (`r phase_tbl$pct_no_survivors[phase_tbl$phase == "Ground"]`%).
+The stacked bars show in-flight crashes also had the smallest share where
+nobody died. The histograms show why "no survivors" is a good main outcome:
+most crashes killed either nobody or everybody on board, and the spike at 100%
+is tallest for in-flight crashes. The chi-square test confirms that phase and
+outcome are associated (p < 0.001), and Cramér's V of
+`r round(cramers_v(tab_phase), 2)` shows a moderate association: much stronger
+than region (0.07) and a little weaker than terrain (0.32) in Q4.
+
+**The ranking is stable over a century.** In every era, in-flight crashes were
+the deadliest and ground crashes the least deadly. The logistic model keeps the
+gap with era and flight type held constant: in-flight crashes had
+`r or_tbl$estimate[or_tbl$term == "phaseIn flight"]` times the odds of no
+survivors compared with landing/approach crashes (95% CI
+`r or_tbl$conf.low[or_tbl$term == "phaseIn flight"]`-`r or_tbl$conf.high[or_tbl$term == "phaseIn flight"]`),
+and takeoff crashes `r or_tbl$estimate[or_tbl$term == "phaseTakeoff"]` times.
+The adjusted odds ratios are close to the unadjusted ones, so the phase effect
+is not explained by when the crash happened or by the type of flight.
+
+**Link to the main question.** The mix of phases changed a lot: in-flight
+crashes fell from about 62% of crashes in the 1940s to 27% in the 2010s, while
+landing/approach crashes rose from 22% to 48%. Within the in-flight phase, the
+share with no survivors barely moved (about two in three from the 1940s on).
+With the 1950s phase mix held fixed, the 2010s would have had about
+`r mix_compare$pct[mix_compare$decade == 2010 & mix_compare$series != "Actual"]`%
+of crashes with no survivors instead of the actual
+`r mix_compare$pct[mix_compare$decade == 2010 & mix_compare$series == "Actual"]`%.
+So part of the improvement comes from *when* crashes happen: fewer mid-flight,
+more during landing, where people are more likely to survive. Landing/approach
+crashes themselves also became more survivable after the 1980s, so the shift in
+phases is not the whole story. This matches Q4: landing crashes are mostly near
+airports, so the two results partly describe the same shift.
+
+**Limits.** These results describe crashes, not flights: they do not show that
+flying in one phase is more dangerous, only that crashes in that phase were more
+often fatal for everyone aboard. "In flight" is a broad category, and the source
+may use it when the exact phase was unclear.
+
+## Q2: Aircraft age
+
+**Aircraft age and crash severity**
+
+
+*Author: Sydney Rich*
+
+**Question:** 
+Are crashes of older aircraft more deadly,and does the era explain the pattern?
+
+**Reasoning:**
+You would think that older airplanes would be more susceptible to severe crashes, making their crashes more deadly. However, we want to see if that is actually the case or if that can be explained by era of aircraft.
+
+**Data Caveat:**
+Because the dataset contains only recorded crashes and never total flights or flight hours, every finding describes survivability given a crash, rather than whether older aircraft are "safer" or "riskier" to fly.
+
+---
+
+### 1. Setup & Data Preparation
+
+```{r q2-load-packages-and-data}
+#Loading libraries
+library(tidyverse)
+library(broom)
+
+theme_set(theme_minimal(base_size = 11))
+
+#Ensure output directories exist for saved tables and PNG figures
+dir.create(here("output", "figures"), recursive = TRUE, showWarnings = FALSE)
+dir.create(here("output", "tables"),  recursive = TRUE, showWarnings = FALSE)
+
+#Load shared dataset
+master <- read_rds(here("data", "clean", "crashes_clean.rds")) %>%
+  mutate(
+    severity_ok     = valid_survival,
+    flight_type_grp = flight_category,
+    yom_clean       = if_else(yom >= 1900 & yom <= year, yom, NA_real_),
+    aircraft_age    = if_else((year - yom_clean) <= 80, year - yom_clean, NA_real_),
+    era             = factor(era, levels = c("1918-1949", "1950-1979", "1980-2009", "2010-2026"))
+  )
+```
+
+### 2: Coverage Check
+
+Before modeling severity, we restrict to rows with usable occupant counts (`severity_ok == TRUE`, $n = 23,970$) and verify how often plausible aircraft ages (`0–80` years) are recorded in each era.
+
+```{r q2-coverage-check}
+#Base sample: rows with valid occupant counts (n = 23,970)
+q2_all <- master %>%
+  filter(severity_ok)
+
+cat("Rows with valid occupant counts (q2_all):", nrow(q2_all), "\n")
+cat("Rows with valid occupants & clean age (0-80):", sum(!is.na(q2_all$aircraft_age)), "\n")
+
+#Step 1: Coverage check by era (including pre-1950)
+q2_coverage <- q2_all %>%
+  group_by(era) %>%
+  summarise(
+    n_valid       = n(),
+    n_age_known   = sum(!is.na(aircraft_age)),
+    pct_age_known = round(mean(!is.na(aircraft_age)) * 100),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  q2_coverage,
+  col.names = c("Era", "Valid Survival Rows", "Known Age (0-80y)", "% Age Known"),
+  caption   = "Table 2.1: Aircraft age coverage by era"
+)
+write_csv(q2_coverage, here("output", "tables", "q2_coverage_by_era.csv"))
+
+#Check pre-1950 age concentration (why pre-1950 is excluded from main models)
+q2_pre1950_check <- q2_all %>%
+  filter(year < 1950, !is.na(aircraft_age)) %>%
+  summarise(
+    n_pre1950  = n(),
+    n_under5   = sum(aircraft_age <= 5),
+    pct_under5 = round(mean(aircraft_age <= 5) * 100)
+  )
+print(q2_pre1950_check)
+```
+
+**Coverage and Scope:** 
+Valid aircraft age (`0–80` years) is known for 60% of pre-1950 crashes with usable occupant counts (`4,264 / 7,090`), rising to 87% in `1950–1979` (`6,738 / 7,776`) and 98% in both `1980–2009` (`6,839 / 7,001`) and `2010–2026` (`2,051 / 2,103`). Because 88% (`3,759 / 4,264`) of recorded pre-1950 aircraft were five years old or younger, illustrating limit in age variation, we kept the pre-1950 rows only for the above coverage check and chose to focus the main analysis on 1950–2026 ($n = 15,628$), where more data was available.
+
+```{r q2-prep-main-sample}
+#Main analysis sample: 1950 onward with non-missing aircraft_age (n = 15,628)
+q2 <- q2_all %>%
+  filter(!is.na(aircraft_age), year >= 1950) %>%
+  mutate(
+    age_bin = cut(
+      aircraft_age,
+      breaks = c(-1, 5, 10, 20, 30, 80),
+      labels = c("0-5", "6-10", "11-20", "21-30", "31+")
+    ),
+    era = droplevels(era)
+  )
+
+cat("Main Q2 analysis sample (1950+, n):", nrow(q2), "\n")
+```
+
+---
+
+### 3: Distribution of Aircraft Age
+
+```{r q2-age-histogram}
+#Summary statistics for aircraft age in the main 1950-2026 sample
+q2_age_summary <- q2 %>%
+  summarise(
+    n      = n(),
+    median = median(aircraft_age),
+    q25    = quantile(aircraft_age, 0.25),
+    q75    = quantile(aircraft_age, 0.75),
+    mean   = round(mean(aircraft_age), 1),
+    min    = min(aircraft_age),
+    max    = max(aircraft_age)
+  )
+knitr::kable(q2_age_summary, caption = "Table 2.2: Summary of aircraft age at crash (1950-2026)")
+
+#Histogram matching presentation color scheme (#3B8BC2 sky blue, #152D3D slate)
+p_hist <- ggplot(q2, aes(x = aircraft_age)) +
+  geom_histogram(binwidth = 2, fill = "#3B8BC2", colour = "white", linewidth = 0.25) +
+  geom_vline(xintercept = median(q2$aircraft_age), linetype = "dashed",
+             colour = "#152D3D", linewidth = 0.9) +
+  annotate(
+    "text",
+    x = median(q2$aircraft_age) + 2,
+    y = 1180,
+    label = paste0("Median = ", median(q2$aircraft_age), " yrs"),
+    hjust = 0, colour = "#152D3D", fontface = "bold", size = 3.5
+  ) +
+  labs(
+    title = "Distribution of aircraft age at crash (1950-2026)",
+    x = "Aircraft age at crash (years)",
+    y = "Crashes (n = 15,628)"
+  )
+
+p_hist
+ggsave(here("output", "figures", "q2_age_histogram.png"), p_hist, width = 7, height = 4.5, dpi = 300)
+```
+
+**Age Distribution:** 
+Within `1950–2026`, aircraft age at crash is right-skewed with a median of 15 years (IQR `7–25` years, mean `17.2` years) and a tail extending up to `79` years.
+
+---
+
+### 4: Raw Relationship Between Aircraft Age and Severity
+
+```{r q2-raw-relationship}
+#Compute % crashes with no survivors and mean share killed by age_bin
+q2_raw_tbl <- q2 %>%
+  group_by(age_bin) %>%
+  summarise(
+    n                 = n(),
+    pct_all_killed    = mean(all_killed) * 100,
+    mean_share_killed = mean(fatality_prop),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  q2_raw_tbl %>%
+    mutate(
+      pct_all_killed    = round(pct_all_killed),
+      mean_share_killed = round(mean_share_killed, 2)
+    ),
+  col.names = c("Aircraft Age Bin", "Crashes (n)", "% No Survivors", "Mean Share Killed"),
+  caption   = "Table 2.3: Raw crash severity by aircraft age (1950-2026)"
+)
+write_csv(q2_raw_tbl, here("output", "tables", "q2_raw_severity_by_age.csv"))
+
+#Bar chart of raw % no survivors across age bins
+p_bar <- ggplot(q2_raw_tbl, aes(x = age_bin, y = pct_all_killed)) +
+  geom_col(fill = "#152D3D", width = 0.58) +
+  geom_text(
+    aes(label = paste0(round(pct_all_killed), "%\n(n=", scales::comma(n), ")")),
+    vjust = -0.35, size = 3.2, colour = "#152D3D"
+  ) +
+  scale_y_continuous(limits = c(0, 62), labels = function(x) paste0(x, "%")) +
+  labs(
+    title = "Crashes with no survivors by aircraft age (1950-2026)",
+    x = "Aircraft age (years)",
+    y = "% of crashes with no survivors"
+  )
+
+p_bar
+ggsave(here("output", "figures", "q2_raw_age_bar.png"), p_bar, width = 7, height = 4.5, dpi = 300)
+```
+
+**Raw Pattern:** 
+The raw pattern shows crashes of older aircraft were less likely to kill everyone aboard. The share of crashes with no survivors declines consistently from 50% (`n = 3,035`) for aircraft aged `0–5` years down to 41% (`n = 2,506`) for aircraft aged `31+` years, while the mean share of occupants killed drops similarly from `0.61` to `0.48`.
+
+---
+
+### 5: Analyzing by Crash Era
+
+```{r q2-confounder-check}
+#Compare median aircraft age and severity across eras
+q2_era_age <- q2 %>%
+  group_by(era) %>%
+  summarise(
+    n              = n(),
+    median_age     = median(aircraft_age),
+    q25            = quantile(aircraft_age, 0.25),
+    q75            = quantile(aircraft_age, 0.75),
+    pct_all_killed = round(mean(all_killed) * 100),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  q2_era_age,
+  col.names = c("Era", "Crashes (n)", "Median Age", "25th Pct", "75th Pct", "% No Survivors"),
+  caption   = "Table 2.4: Aircraft age and crash severity by era (1950-2026)"
+)
+
+#Pearson correlation between aircraft age and crash year
+cor_res <- cor.test(q2$aircraft_age, q2$year)
+print(cor_res)
+
+#Boxplot of aircraft age across eras
+p_box <- ggplot(q2, aes(x = era, y = aircraft_age)) +
+  geom_boxplot(fill = "#3B8BC2", alpha = 0.75, colour = "#152D3D", outlier.alpha = 0.25) +
+  labs(
+    title = paste0("Aircraft age at crash by era (r = ", round(cor_res$estimate, 2), " with year)"),
+    x = "Era",
+    y = "Aircraft age at crash (years)"
+  )
+
+p_box
+ggsave(here("output", "figures", "q2_age_by_era_boxplot.png"), p_box, width = 7, height = 4.5, dpi = 300)
+```
+
+**Crash Era as a Confounder:**
+Crash era strongly confounds the raw relationship. Aircraft age correlates positively with crash year ($r = 0.53, 95\%\text{ CI: } 0.52\text{–}0.54, p < 0.001$), with median age at crash more than tripling from 9 years in `1950–1979` to 18 years in `1980–2009` and 31 years in `2010–2026`. Because crashes overall became more survivable in recent eras (`47%` no survivors in `1950–1979` vs. `41%` in `2010–2026`), older aircraft appear more survivable in pooled data partly because they disproportionately crashed in later decades.
+
+---
+
+### 6: Within-Era Stratification
+
+```{r q2-era-stratification}
+#Stratify by era and age_bin; retain cells with n >= 100 for plotting/interpretation
+q2_strat <- q2 %>%
+  group_by(era, age_bin) %>%
+  summarise(
+    pct               = mean(all_killed) * 100,
+    mean_share_killed = mean(fatality_prop),
+    n                 = n(),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  q2_strat %>%
+    mutate(
+      pct               = round(pct),
+      mean_share_killed = round(mean_share_killed, 2)
+    ),
+  col.names = c("Era", "Age Bin", "% No Survivors", "Mean Share Killed", "Crashes (n)"),
+  caption   = "Table 2.5: Crash severity by age bin within each era (all cells n >= 100)"
+)
+write_csv(q2_strat, here("output", "tables", "q2_stratified_by_era.csv"))
+
+#Era-stratified line chart (% crashes with no survivors)
+p_strat <- q2_strat %>%
+  filter(n >= 100) %>%
+  ggplot(aes(x = age_bin, y = pct, colour = era, group = era)) +
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 2.6) +
+  scale_colour_manual(values = c(
+    "1950-1979" = "#64748B",
+    "1980-2009" = "#3B8BC2",
+    "2010-2026" = "#E05A47"
+  )) +
+  scale_y_continuous(limits = c(20, 62), labels = function(x) paste0(x, "%")) +
+  labs(
+    title = "Share of crashes with no survivors by age within each era",
+    x = "Aircraft age (years)",
+    y = "% of crashes with no survivors",
+    colour = "Era"
+  )
+
+p_strat
+ggsave(here("output", "figures", "q2_era_stratified_line.png"), p_strat, width = 7, height = 4.5, dpi = 300)
+```
+
+```{r q2-optional-fatality-prop-check}
+#Optional robustness check (Step 8): Repeat stratification with mean share killed (fatality_prop)
+p_strat_prop <- q2_strat %>%
+  filter(n >= 100) %>%
+  ggplot(aes(x = age_bin, y = mean_share_killed, colour = era, group = era)) +
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 2.6) +
+  scale_colour_manual(values = c(
+    "1950-1979" = "#64748B",
+    "1980-2009" = "#3B8BC2",
+    "2010-2026" = "#E05A47"
+  )) +
+  labs(
+    title = "Mean share of occupants killed by age within each era",
+    x = "Aircraft age (years)",
+    y = "Mean share of occupants killed (0-1)",
+    colour = "Era"
+  )
+
+p_strat_prop
+ggsave(here("output", "figures", "q2_era_stratified_prop_line.png"), p_strat_prop, width = 7, height = 4.5, dpi = 300)
+```
+
+**Within-Era Exploration:**
+Every cell exceeds $n = 100$. Within `1950–1979` (`50%` down to `36%`) and `1980–2009` (`52%` down to `39%`), older aircraft still had lower all-fatal crash rates. In the modern `2010–2026` era, however, the downward gradient disappears and reverses at the upper tail (`38%` for `0–5` years vs. `45%` for `31+` years), matching the same pattern when measured by mean share of occupants killed.
+
+---
+
+### 7: Logistic Regression Models (Unadjusted vs. Adjusted)
+
+```{r q2-logistic-models}
+#Model A: Unadjusted effect of age (scaled per +10 years)
+mA <- glm(all_killed ~ I(aircraft_age / 10), data = q2, family = binomial)
+
+#Model B: Adjusted for era and flight category
+mB <- glm(all_killed ~ I(aircraft_age / 10) + era + flight_type_grp,
+          data = q2, family = binomial)
+
+cat("Model A rows used (nobs):", nobs(mA), "\n")
+cat("Model B rows used (nobs):", nobs(mB),
+    "| Dropped missing flight_type_grp:", nrow(q2) - nobs(mB), "\n")
+
+mA_tidy <- tidy(mA, exponentiate = TRUE, conf.int = TRUE) %>%
+  mutate(across(c(estimate, conf.low, conf.high), ~ round(.x, 2)))
+
+mB_tidy <- tidy(mB, exponentiate = TRUE, conf.int = TRUE) %>%
+  mutate(across(c(estimate, conf.low, conf.high), ~ round(.x, 2)))
+
+knitr::kable(mA_tidy, caption = "Table 2.6a: Model A — Unadjusted logistic regression (OR per +10 yrs)")
+knitr::kable(mB_tidy, caption = "Table 2.6b: Model B — Adjusted for era and flight type (OR per +10 yrs)")
+
+write_csv(mA_tidy, here("output", "tables", "q2_modelA_odds_ratios.csv"))
+write_csv(mB_tidy, here("output", "tables", "q2_modelB_odds_ratios.csv"))
+```
+
+**Regression Model:**
+In Model A ($n = 15,628$), each additional 10 years of aircraft age is associated with 10% lower odds of no survivors ($\text{OR} = 0.90, 95\%\text{ CI: } 0.88\text{–}0.92, p < 0.001$). After holding both era and flight category constant in Model B ($n = 15,620$; 8 rows missing `flight_type_grp` dropped), the odds ratio moves slightly further from 1 to 0.88 ($95\%\text{ CI: } 0.85\text{–}0.90, p < 0.001$), reflecting differences across flight categories (such as lower all-fatal odds for scheduled passenger flights compared with private or aerial work flights).
+
+---
+
+### 8: Link back to the Main Question
+
+```{r q2-link-to-main-question}
+#Median aircraft age and severity by decade (1950s-2020s)
+q2_decade <- q2 %>%
+  group_by(decade) %>%
+  summarise(
+    median_age     = median(aircraft_age),
+    mean_age       = round(mean(aircraft_age), 1),
+    pct_all_killed = round(mean(all_killed) * 100),
+    n              = n(),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  q2_decade,
+  col.names = c("Decade", "Median Age (yrs)", "Mean Age (yrs)", "% No Survivors", "Crashes (n)"),
+  caption   = "Table 2.7: Median aircraft age at crash by decade (1950s-2020s)"
+)
+write_csv(q2_decade, here("output", "tables", "q2_decade_summary.csv"))
+
+#Line chart of median aircraft age by decade
+p_decade <- ggplot(q2_decade, aes(x = factor(decade), y = median_age, group = 1)) +
+  geom_line(linewidth = 1.1, colour = "#0D9488") +
+  geom_point(size = 2.6, colour = "#0D9488") +
+  geom_text(
+    aes(label = paste0(median_age, "y\n(n=", scales::comma(n), ")")),
+    vjust = -0.5, size = 3.1, colour = "#152D3D"
+  ) +
+  scale_x_discrete(labels = function(x) paste0(x, "s")) +
+  ylim(0, 44) +
+  labs(
+    title = "Median aircraft age at crash by decade (1950s-2020s)",
+    x = "Decade",
+    y = "Median aircraft age at crash (years)"
+  )
+
+p_decade
+ggsave(here("output", "figures", "q2_median_age_decade.png"), p_decade, width = 7, height = 4.5, dpi = 300)
+```
+
+#### Summary & Interpretation
+
+The answer to question 2 is no; crashes of older aircraft are not deadlier. Given a crash, each additional 10 years of aircraft age is associated with 12% lower odds of zero survivors after controlling for era and flight type ($\text{OR} = 0.88$), although that downward gradient disappears in the modern `2010–2026` era (`45%` no survivors for `31+` years vs. `38%` for `0–5` years).
+
+**Connection to the overall question:**
+Across decades, the median age of crashed aircraft rose steadily from 7 years in the 1950s to 30 years in the 2010s (`36` years in the 2020s). Because older aircraft are no deadlier within modern eras, fleet aging does not explain the post-1980s improvement in crash survivability.
+
+**Limitations:**
+These results measure survivability given a crash, not flight risk per hour, and likely reflect survivor bias (well-maintained commercial airframes remain in service longer than poorly performing designs).
+
+**AI Usage Statement:**
+Gemini was utilized in the formatting of the graphs to match presentation style, as well as to translate code to the rmd file, to which my personal analysis was then sandwiched (I got turned around in github again and it made everything unnecessarily hard haha).
+
+## Q3: Crash causes
+
+**How has the mix of recorded crash causes changed over time?**
+
+
+*Author: Shane McCarthy*
+
+**Question:** How has the mix of recorded crash causes changed over time, and is
+the pattern consistent with aircraft becoming more reliable while human factors
+remain?
+
+**Link to the main question** ("Have plane crashes become more survivable over
+time, and what explains the change?"): Q3 tests whether a shift in WHY crashes
+happen (fewer technical failures, more human factor) helps explain the change in
+survivability.
+
+- **Input:** `data/clean/crashes_clean.rds` (built by `R/01_clean.R`, never edited here)
+- **Output:** figures in `output/figures/q3_*.png`, tables in `output/tables/q3_*.csv`
+
+**Slides that use this file** (Q3 section, slides 24-31 of the group deck):
+
+| Slide | Content | Figure / numbers from |
+|---|---|---|
+| 24 Data scope | coverage table | section 1a |
+| 25 Cause mix | `q3_cause_mix_by_decade.png` | section 2a |
+| 26 Counts | `q3_cause_counts_by_decade.png` | section 2c |
+| 27 Severity by cause | % no survivors by cause | section 3 (`cause_tbl`) |
+| 28 Tests | `q3_cause_outcome_stacked.png`, chi-square, Cramér's V | sections 2b, 3b, 3c |
+| 29 Logistic regression | odds ratios | section 4 |
+| 30 Link to main question | `q3_mix_adjusted.png` | section 5 |
+| 31 Answer | summary | section 6 |
+
+**Wording rule for the report:** the data contains only crashes, never the number
+of flights. A falling *share* of technical failures does not by itself mean
+aircraft fail less often per flight; it means technical failures make up a
+smaller part of the recorded crashes. Say "associated with" / "consistent with",
+never "safer", "riskier" or "caused".
+
+```{r q3-style}
+# Q2 sets its own theme; switch back to the shared slide theme
+theme_set(slide_theme)
+
+# Small helper so every figure is saved the same way
+save_fig <- function(name, plot, width = 7, height = 4.5) {
+  ggsave(here("output", "figures", paste0("q3_", name, ".png")),
+         plot, width = width, height = height, dpi = 300, bg = "transparent")
+}
+
+# Colours for the five causes, used in every cause chart
+cause_levels <- c("Human factor", "Technical failure", "Weather",
+                  "Sabotage/terrorism", "Other")
+cause_cols <- c("Human factor"       = navy,
+                "Technical failure"  = blue,
+                "Weather"            = teal,
+                "Sabotage/terrorism" = sand,
+                "Other"              = grid)
+```
+
+### 1. Read the data and build the Q3 variable
+
+Shared variables (`all_killed`, `fatality_prop`, `outcome`, `era`, `decade`,
+`flight_category`) come from `R/01_clean.R`. Only one Q3-specific choice is made
+here, in our own copy:
+
+- `cause`: the recorded `crash_cause` with shorter labels for the slides
+  ("Terrorism act, Hijacking, Sabotage" becomes "Sabotage/terrorism",
+  "Other causes" becomes "Other"). Missing causes stay `NA`; the five groups
+  themselves are unchanged.
+
+```{r q3-data}
+crashes <- read_rds(here("data", "clean", "crashes_clean.rds"))
+
+crashes <- crashes |>
+  mutate(cause = recode(crash_cause,
+                        "Terrorism act, Hijacking, Sabotage" = "Sabotage/terrorism",
+                        "Other causes"                       = "Other"),
+         cause = factor(cause, levels = cause_levels))
+
+crashes |> count(crash_cause, cause)   # check the recode: every label lands once
+```
+
+#### 1a. Coverage: how often is a cause recorded?
+
+The cause is missing for about a third of crashes, and the gap is not even over
+time. Recent crashes are often still under investigation, so the 2020s have very
+few recorded causes. Trend charts therefore use the 1920s-2010s, as in the other
+sections.
+
+```{r q3-coverage}
+coverage_era <- crashes |>
+  group_by(era) |>
+  summarise(crashes = n(),
+            cause_known = sum(!is.na(cause)),
+            pct_known = round(mean(!is.na(cause)) * 100))
+coverage_era
+write_csv(coverage_era, here("output", "tables", "q3_cause_coverage_by_era.csv"))
+
+coverage_decade <- crashes |>
+  group_by(decade) |>
+  summarise(crashes = n(), pct_known = round(mean(!is.na(cause)) * 100))
+coverage_decade |> print(n = Inf)   # the 2020s: only about 12% known
+
+# Are crashes with no recorded cause different? (possible bias)
+crashes |>
+  filter(valid_survival) |>
+  group_by(cause_known = !is.na(cause)) |>
+  summarise(n = n(), pct_no_survivors = round(mean(all_killed) * 100))
+# Unknown-cause crashes were more often fatal (53% vs. 44%), so Q3 results
+# describe crashes whose cause was recorded, not all crashes.
+
+# Rows used, and why rows were left out (report these numbers)
+c(all               = nrow(crashes),
+  cause_known       = sum(!is.na(crashes$cause)),
+  valid_survival    = sum(crashes$valid_survival),
+  q3_severity_rows  = sum(crashes$valid_survival & !is.na(crashes$cause)))
+```
+
+### 2. How the cause mix changed over time
+
+Uses every crash with a recorded cause (occupant counts are not needed to know
+the cause), decades 1920s-2010s.
+
+```{r q3-mix-data}
+q3_t <- crashes |> filter(!is.na(cause), decade >= 1920, decade <= 2010)
+
+cause_mix_tbl <- q3_t |>
+  count(decade, cause) |>
+  group_by(decade) |>
+  mutate(pct = round(n / sum(n) * 100)) |>
+  ungroup()
+cause_mix_tbl |>
+  select(-n) |>
+  pivot_wider(names_from = cause, values_from = pct)
+write_csv(cause_mix_tbl, here("output", "tables", "q3_cause_mix_by_decade.csv"))
+
+cause_mix_tbl |> filter(cause == "Human factor")        # 43% in the 1950s, 64% in the 2010s
+cause_mix_tbl |> filter(cause == "Technical failure")   # 40% in the 1950s, 27% in the 2010s
+```
+
+#### 2a. Cause mix by decade (100% stacked bar)
+
+```{r q3-mix, fig.width = 3.66, fig.height = 3.66}
+p_mix <- ggplot(q3_t, aes(factor(decade), fill = fct_rev(cause))) +
+  geom_bar(position = "fill", width = 0.77) +
+  scale_y_continuous(labels = scales::percent, breaks = seq(0, 1, 0.2),
+                     expand = expansion(mult = c(0, 0.01))) +
+  scale_fill_manual(values = cause_cols, breaks = cause_levels) +
+  scale_x_discrete(labels = function(x) paste0("'", substr(x, 3, 4))) +
+  labs(x = "Decade", y = "Share of crashes with a known cause", fill = NULL,
+       title = "Recorded cause of crashes") +
+  theme(panel.grid.major.x = element_blank(),
+        legend.text = element_text(size = 7.5),
+        legend.key.size = unit(0.8, "lines")) +
+  guides(fill = guide_legend(nrow = 2))
+p_mix
+save_fig("cause_mix_by_decade", p_mix, width = 3.66, height = 3.66)
+```
+
+#### 2b. Is the change in the mix more than chance? (chi-square, era x cause)
+
+Two categorical variables: era and recorded cause. Uses every crash with a
+recorded cause (n = 18,735). The `cramers_v()` helper is defined here and reused
+in section 3.
+
+```{r q3-chisq-era}
+cramers_v <- function(tab) {
+  chi <- suppressWarnings(chisq.test(tab, correct = FALSE))
+  as.numeric(sqrt(chi$statistic / (sum(tab) * (min(dim(tab)) - 1))))
+}
+
+q3_known <- crashes |> filter(!is.na(cause))
+tab_era <- table(q3_known$era, q3_known$cause)
+tab_era
+chisq.test(tab_era)   # about 1,438, df = 12, p < 0.001
+cramers_v(tab_era)    # about 0.16
+```
+
+#### 2c. Counts: did technical failures (and weather) fall faster than human factor?
+
+A share can fall only because another share rises, so the raw counts are checked
+too. Counts also depend on how much flying happened and how complete the records
+are, so they are a rough check, not a rate.
+
+```{r q3-counts, fig.width = 4.39, fig.height = 3.19}
+cause_counts <- cause_mix_tbl |>
+  filter(cause %in% c("Human factor", "Technical failure", "Weather"), decade >= 1950)
+cause_counts |>
+  select(-pct) |>
+  pivot_wider(names_from = cause, values_from = n)
+# Technical failure: 819 (1950s) -> 340 (2010s), about -58%
+# Human factor:      875 (1950s) -> 805 (2010s), about -8%
+# Weather:           181 (1950s) -> 54 (2010s),  about -70%
+
+p_counts <- ggplot(cause_counts, aes(decade, n, colour = cause)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  geom_text(data = cause_counts |> filter(decade %in% c(1950, 2010)),
+            aes(label = scales::comma(n),
+                # technical-failure 1950s label goes below its point so it does not hit 875
+                vjust = if_else(cause == "Technical failure" & decade == 1950, 2, -1)),
+            size = label_size, family = slide_font, show.legend = FALSE) +
+  scale_colour_manual(values = cause_cols) +
+  scale_x_continuous(breaks = seq(1950, 2010, 10), labels = function(x) paste0(x, "s")) +
+  scale_y_continuous(limits = c(0, 1600), labels = scales::comma) +
+  labs(x = "Decade", y = "Crashes", colour = NULL,
+       title = "Crashes by recorded cause") +
+  theme(axis.text.x = element_text(size = 8),
+        legend.text = element_text(size = 8))
+p_counts
+save_fig("cause_counts_by_decade", p_counts, width = 4.39, height = 3.19)
+```
+
+### 3. Severity by recorded cause
+
+Keeps crashes usable for severity (`valid_survival == TRUE`) with a known cause.
+
+```{r q3-severity-data}
+q3 <- crashes |>
+  filter(valid_survival, !is.na(cause)) |>
+  mutate(outcome = factor(outcome, levels = c("No fatalities", "Some survivors",
+                                              "No survivors")))
+
+cause_tbl <- q3 |>
+  group_by(cause) |>
+  summarise(n = n(),
+            pct_no_survivors  = round(mean(all_killed) * 100),
+            pct_no_fatalities = round(mean(outcome == "No fatalities") * 100),
+            mean_share_killed = round(mean(fatality_prop), 2))
+cause_tbl
+write_csv(cause_tbl, here("output", "tables", "q3_cause_summary.csv"))
+```
+
+#### 3a. % of crashes with no survivors, by cause (bar chart)
+
+```{r q3-severity, fig.width = 4.6, fig.height = 3.2}
+cause_labels <- cause_tbl |>
+  mutate(lab = paste0(cause, " (n=", scales::comma(n), ")")) |>
+  select(cause, lab) |>
+  deframe()
+
+p_sev <- ggplot(cause_tbl, aes(pct_no_survivors, reorder(cause, pct_no_survivors),
+                               fill = cause)) +
+  geom_col(width = 0.69, show.legend = FALSE) +
+  geom_text(aes(label = paste0(pct_no_survivors, "%")), hjust = -0.2,
+            size = label_size, colour = navy, family = slide_font) +
+  scale_fill_manual(values = cause_cols) +
+  scale_y_discrete(labels = cause_labels) +
+  scale_x_continuous(limits = c(0, 70), labels = function(x) paste0(x, "%"),
+                     expand = expansion(mult = c(0, 0.02))) +
+  labs(x = "% of crashes with no survivors", y = NULL,
+       title = "Crashes with no survivors, by recorded cause") +
+  theme(panel.grid.major.y = element_blank())
+p_sev
+save_fig("cause_severity", p_sev, width = 4.6, height = 3.2)
+```
+
+#### 3b. Full outcome mix by cause (100% stacked bar, used on the slides)
+
+Same idea as Q1's stacked bar: the whole mix of outcomes, not only one number.
+
+```{r q3-outcome-stacked, fig.width = 3.85, fig.height = 3.95}
+outcome_mix <- q3 |>
+  count(cause, outcome) |>
+  group_by(cause) |>
+  mutate(share = n / sum(n)) |>
+  ungroup() |>
+  mutate(cause = fct_reorder(cause, share * (outcome == "No survivors"), .fun = sum))
+
+p_outcome <- ggplot(outcome_mix, aes(share, cause, fill = outcome, group = outcome)) +
+  geom_col(width = 0.69) +
+  geom_text(aes(label = if_else(share >= 0.08, scales::percent(share, accuracy = 1), ""),
+                colour = outcome == "No fatalities"),
+            position = position_stack(vjust = 0.5),
+            size = label_size, family = slide_font, show.legend = FALSE) +
+  scale_colour_manual(values = c(`TRUE` = navy, `FALSE` = "white")) +
+  scale_fill_manual(values = c("No fatalities"  = light,
+                               "Some survivors" = blue,
+                               "No survivors"   = navy),
+                    breaks = c("No survivors", "Some survivors", "No fatalities")) +
+  scale_x_continuous(labels = scales::percent, expand = expansion(mult = c(0, 0.02))) +
+  scale_y_discrete(labels = cause_labels) +
+  labs(x = "Share of crashes", y = NULL, fill = NULL,
+       title = "Crash outcome by recorded cause") +
+  theme(panel.grid.major.y = element_blank(),
+        legend.text = element_text(size = 7.5),
+        legend.key.size = unit(0.8, "lines"))
+p_outcome
+save_fig("cause_outcome_stacked", p_outcome, width = 3.85, height = 3.95)
+```
+
+#### 3c. Chi-square test and Cramér's V (cause x outcome)
+
+Same helper as Q1 and Q4 (defined in 2b), so the values can be compared with
+flight phase (0.27), terrain (0.32) and region (0.07).
+
+```{r q3-chisq}
+tab_cause <- table(q3$cause, q3$all_killed)
+chisq.test(tab_cause)   # about 669, df = 4, p < 0.001
+cramers_v(tab_cause)    # about 0.20
+```
+
+### 4. Logistic model: cause with era and flight type held constant
+
+Checks whether cause still matters when era and flight type are held constant
+(for example, military crashes may be both more often sabotage and more deadly).
+Reference levels: Technical failure (the most survivable large group),
+1918-1949 and Scheduled passenger (the same era and flight-type references as
+Q1 and Q4).
+
+```{r q3-model}
+q3_model <- q3 |>
+  filter(!is.na(flight_category)) |>
+  mutate(cause = relevel(factor(cause, levels = cause_levels),
+                         ref = "Technical failure"),
+         flight_category = relevel(factor(flight_category),
+                                   ref = "Scheduled passenger"))
+
+m1 <- glm(all_killed ~ cause + era + flight_category,
+          data = q3_model, family = binomial)
+
+nobs(m1)   # rows used; report this number
+
+or_tbl <- tidy(m1, exponentiate = TRUE, conf.int = TRUE) |>
+  filter(term != "(Intercept)") |>
+  mutate(across(c(estimate, conf.low, conf.high), ~ round(.x, 2)),
+         p.value = signif(p.value, 2))
+or_tbl
+write_csv(or_tbl, here("output", "tables", "q3_model_odds_ratios.csv"))
+
+# Does the cause effect shrink once era and flight type are held constant?
+m0 <- glm(all_killed ~ cause, data = q3_model, family = binomial)
+tidy(m0, exponentiate = TRUE) |>
+  filter(str_detect(term, "^cause")) |>
+  select(term, unadjusted = estimate) |>
+  left_join(or_tbl |> select(term, adjusted = estimate), by = "term") |>
+  mutate(unadjusted = round(unadjusted, 2))
+
+# Which block of variables adds most to the model? (likelihood-ratio test)
+drop1(m1, test = "Chisq")
+```
+
+```{r q3-or-plot, fig.width = 5.98, fig.height = 3.8}
+# Slide version: cause odds ratios as bars (as on the Q1 and Q4 model slides)
+p_or_bar <- or_tbl |>
+  filter(str_detect(term, "^cause")) |>
+  mutate(label = str_remove(term, "^cause")) |>
+  ggplot(aes(estimate, reorder(label, estimate))) +
+  geom_col(fill = navy, width = 0.69) +
+  geom_text(aes(label = paste0(format(round(estimate, 1), nsmall = 1), "x")),
+            hjust = -0.25, size = label_size, colour = navy, family = slide_font) +
+  scale_x_continuous(limits = c(0, 4), breaks = 0:4,
+                     labels = function(x) paste0(x, "x"),
+                     expand = expansion(mult = c(0, 0.02))) +
+  labs(x = "Odds ratio (1x = same odds as technical failure)", y = "Recorded cause",
+       title = "Odds of no survivors vs. technical failure") +
+  theme(panel.grid.major.y = element_blank())
+p_or_bar
+save_fig("model_odds_ratios", p_or_bar, width = 5.98, height = 3.8)
+```
+
+### 5. Link to the main question
+
+The cause mix moved toward human factor, which is MORE often deadly than
+technical failure. So the shift in causes cannot explain why crashes became more
+survivable. To check, each decade's % no survivors is recomputed as if every
+decade had the 1950s cause mix (a weighted average, not a model; same method and
+baseline as Q1 and Q4). Rows: usable occupant counts and a known cause.
+
+```{r q3-adjusted, fig.width = 3.66, fig.height = 3.66}
+q3_t_sev <- q3 |> filter(decade >= 1950, decade <= 2010)
+
+mix_1950 <- q3_t_sev |>
+  filter(decade == 1950) |>
+  count(cause) |>
+  mutate(w = n / sum(n)) |>
+  select(cause, w)
+
+adjusted <- q3_t_sev |>
+  group_by(decade, cause) |>
+  summarise(rate = mean(all_killed), .groups = "drop") |>
+  inner_join(mix_1950, by = "cause") |>
+  group_by(decade) |>
+  summarise(pct = sum(rate * w) * 100) |>
+  mutate(series = "1950s cause mix held fixed")
+
+actual <- q3_t_sev |>
+  group_by(decade) |>
+  summarise(pct = mean(all_killed) * 100) |>
+  mutate(series = "Actual")
+
+mix_compare <- bind_rows(actual, adjusted) |> mutate(pct = round(pct))
+mix_compare |> pivot_wider(names_from = series, values_from = pct)
+write_csv(mix_compare, here("output", "tables", "q3_mix_adjusted.csv"))
+
+p_adjusted <- mix_compare |>
+  mutate(series = factor(series, levels = c("Actual", "1950s cause mix held fixed"))) |>
+  ggplot(aes(decade, pct, colour = series)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  scale_colour_manual(values = c("Actual" = navy, "1950s cause mix held fixed" = blue)) +
+  scale_x_continuous(breaks = seq(1950, 2010, 10), labels = function(x) paste0(x, "s")) +
+  scale_y_continuous(limits = c(30, 55), breaks = seq(30, 55, 5),
+                     labels = function(x) paste0(x, "%")) +
+  labs(x = "Decade", y = "% of crashes with no survivors", colour = NULL,
+       title = "% of crashes with no survivors") +
+  theme(axis.text.x = element_text(size = 8)) +
+  guides(colour = guide_legend(ncol = 1))
+p_adjusted
+save_fig("mix_adjusted", p_adjusted, width = 3.66, height = 3.66)
+```
+
+#### 5a. Severity within each cause, 1950s vs. 2010s
+
+If the improvement does not come from the mix, it must come from crashes of the
+same cause becoming more survivable.
+
+```{r q3-within}
+within_tbl <- q3_t_sev |>
+  filter(decade %in% c(1950, 2010)) |>
+  group_by(cause, decade) |>
+  summarise(pct = round(mean(all_killed) * 100), n = n(), .groups = "drop")
+within_tbl |>
+  select(-n) |>
+  pivot_wider(names_from = decade, values_from = pct, names_prefix = "pct_")
+write_csv(within_tbl, here("output", "tables", "q3_within_cause_1950s_2010s.csv"))
+```
+
+### 6. Interpretation
+
+**The cause mix changed a lot.** Among crashes with a recorded cause, human
+factor rose from
+`r cause_mix_tbl$pct[cause_mix_tbl$decade == 1950 & cause_mix_tbl$cause == "Human factor"]`%
+in the 1950s to
+`r cause_mix_tbl$pct[cause_mix_tbl$decade == 2010 & cause_mix_tbl$cause == "Human factor"]`%
+in the 2010s, while technical failure fell from
+`r cause_mix_tbl$pct[cause_mix_tbl$decade == 1950 & cause_mix_tbl$cause == "Technical failure"]`%
+to
+`r cause_mix_tbl$pct[cause_mix_tbl$decade == 2010 & cause_mix_tbl$cause == "Technical failure"]`%.
+Weather and sabotage/terrorism both shrank to small shares. The chi-square test
+of era and cause confirms that the mix changed (p < 0.001, Cramér's V =
+`r round(cramers_v(tab_era), 2)`). The counts tell the
+same story: recorded technical-failure crashes fell by more than half between
+the 1950s and the 2010s (819 to 340), while human-factor crashes rose in the
+1970s-1990s and ended only slightly lower (875 to 805). This
+is **consistent with** aircraft becoming more reliable while human factors
+remain, but the data has no flight counts, so it cannot show reliability per
+flight directly.
+
+**Cause is linked to severity.** Technical failures were the most survivable
+large group (`r cause_tbl$pct_no_survivors[cause_tbl$cause == "Technical failure"]`%
+with no survivors), against
+`r cause_tbl$pct_no_survivors[cause_tbl$cause == "Human factor"]`% for human factor
+and `r cause_tbl$pct_no_survivors[cause_tbl$cause == "Weather"]`% for weather.
+The chi-square test confirms the association (p < 0.001); Cramér's V of
+`r round(cramers_v(tab_cause), 2)` is weaker than flight phase (0.27) and terrain
+(0.32) but stronger than region (0.07). With era and flight type held constant,
+human-factor crashes had
+`r or_tbl$estimate[or_tbl$term == "causeHuman factor"]` times the odds of no
+survivors compared with technical failures (95% CI
+`r or_tbl$conf.low[or_tbl$term == "causeHuman factor"]`-`r or_tbl$conf.high[or_tbl$term == "causeHuman factor"]`).
+
+**Link to the main question.** The shift in causes works slightly AGAINST the
+improvement: more crashes now come from human factor, which is more often
+deadly. With the 1950s cause mix held fixed, the 2010s would have had about
+`r mix_compare$pct[mix_compare$decade == 2010 & mix_compare$series != "Actual"]`%
+of crashes with no survivors instead of the actual
+`r mix_compare$pct[mix_compare$decade == 2010 & mix_compare$series == "Actual"]`%.
+So the cause mix does not explain why crashes became more survivable; the
+improvement happened within causes (human-factor and technical-failure crashes
+both became more survivable). This differs from Q1 and Q4, where the shift in
+*when* and *where* crashes happen does help explain the trend.
+
+**Limits.** These results describe crashes, not flights. About a third of
+crashes have no recorded cause, and coverage is uneven over time (very low for
+the 2020s because investigations are still open). The five categories are
+broad labels from the source (for example, "Human factor" is not split into
+crew, air traffic control or maintenance), and the 1940s spike in "Sabotage/terrorism" probably includes wartime losses.
+Recorded causes are one label per crash, while real crashes often have several
+contributing factors.
+
+## Q4: Region and terrain
+
+**Where do recorded crashes occur, and how does severity differ by region and terrain?**
+
+
+*Author: Naomi Woerner*
+
+**Question:** Where do recorded crashes occur, and how does severity differ by
+region and terrain?
+
+**Link to the main question** ("Have plane crashes become more survivable over
+time, and what explains the change?"): Q4 tests whether a shift in WHERE
+crashes happen (more near airports, fewer in mountains) helps explain the
+change in survivability.
+
+- **Input:** `data/clean/crashes_clean.rds` (built by `R/01_clean.R`, never edited here)
+- **Output:** figures in `output/figures/q4_*.png`, tables in `output/tables/q4_*.csv`
+
+**Wording rule for the report:** the data contains only crashes, never the number
+of flights. Everything below describes severity given that a crash happened. Therefore, data can not claim that flights have become safer, only that crashes became more survivable.
+
+```{r q4-style}
+# Small helper so every figure is saved the same way
+save_fig <- function(name, plot, width = 7, height = 4.5) {
+  ggsave(here("output", "figures", paste0("q4_", name, ".png")),
+         plot, width = width, height = height, dpi = 300, bg = "transparent")
+}
+```
+
+### 1. Read the data and build the Q4 variables
+
+Shared variables (`all_killed`, `fatality_prop`, `era`, `crash_site_clean`) come
+from `R/01_clean.R`. Only the Q4-specific region decision is made here, in our
+own copy:
+
+- **Region "World":** reading the narratives shows these are crashes over open
+  ocean or international waters (Pacific Ocean, North Sea, Gulf of Mexico, ...).
+  571 of 579 have crash site = water, and none have coordinates. They are kept
+  as their own labelled group, "Open ocean (World)", instead of being hidden
+  inside "Other".
+
+```{r q4-data}
+crashes <- read_rds(here("data", "clean", "crashes_clean.rds"))
+
+# A sample of the "World" narratives (set.seed so the same rows show every time)
+set.seed(1)
+crashes |>
+  filter(region == "World") |>
+  slice_sample(n = 10) |>
+  select(crash_location, crash_site, circumstances)
+
+q4_all <- crashes |>
+  mutate(
+    site = crash_site_clean,   # short name for the plots below
+    # Region: start from the shared region_grp, but pull "World" back out
+    region_q4 = if_else(region %in% "World", "Open ocean (World)", region_grp)
+  )
+```
+
+Two working data frames: `q4_map` holds every crash with coordinates (severity
+is not needed for the map), and `q4` holds every crash usable for severity
+(`valid_survival == TRUE`).
+
+```{r q4-subsets}
+q4_map <- q4_all |> filter(!is.na(latitude), !is.na(longitude))
+q4     <- q4_all |> filter(valid_survival)
+
+# Rows used (report these numbers)
+c(all = nrow(q4_all), with_coordinates = nrow(q4_map), severity = nrow(q4))
+```
+
+Regions with fewer than 50 severity rows are too small to compare. After
+pulling out "World", "Other" now only holds Antarctica, Russia & CIS and Middle East.
+Only Antarctica has usable severity rows (30), so "Other" drops out here.
+
+```{r q4-small-regions}
+small_regions <- q4 |> count(region_q4) |> filter(n < 50) |> pull(region_q4)
+q4 |> filter(region_q4 %in% small_regions) |> count(region)
+
+q4_region <- q4 |> filter(!is.na(region_q4), !region_q4 %in% small_regions)
+```
+
+### 2. Coordinate coverage: is the map representative?
+
+The map can only show crashes with coordinates. If coordinates are missing more often in some eras or regions, those crashes are under represented on the map.
+
+```{r q4-coverage}
+coverage_era <- q4_all |>
+  group_by(era) |>
+  summarise(n = n(), pct_with_coords = round(mean(!is.na(latitude)) * 100))
+
+coverage_region <- q4_all |>
+  group_by(region_q4) |>
+  summarise(n = n(), pct_with_coords = round(mean(!is.na(latitude)) * 100)) |>
+  arrange(pct_with_coords)
+
+coverage_era
+coverage_region
+write_csv(coverage_era,    here("output", "tables", "q4_coverage_era.csv"))
+write_csv(coverage_region, here("output", "tables", "q4_coverage_region.csv"))
+```
+
+### 3. Where are recorded crashes? (map)
+
+Each 2 x 2 degree cell is colored by the number of crashes in it. The log
+scale stops the US from washing out every other area. Coordinates are
+approximate (geocoded from place names), so the map is read at world scale only.
+
+```{r q4-map, fig.width = 8, fig.height = 3.9}
+world <- map_data("world") |> filter(region != "Antarctica")
+
+p_map <- ggplot() +
+  geom_polygon(data = world, aes(long, lat, group = group),
+               fill = "#F4FBFF", colour = "#9CC3DD", linewidth = 0.15) +
+  geom_bin2d(data = q4_map, aes(longitude, latitude), binwidth = c(2, 2)) +
+  scale_fill_gradientn(colours = c("#9FD0EE", blue, navy), trans = "log10",
+                       breaks = c(1, 10, 100), name = "Crashes\nper cell") +
+  coord_quickmap(ylim = c(-56, 80), expand = FALSE) +
+  labs(x = NULL, y = NULL) +
+  theme_void(base_size = 10, base_family = slide_font) +
+  theme(text = element_text(colour = navy),
+        legend.position = c(0.07, 0.3),
+        plot.background = element_rect(fill = "transparent", colour = NA))
+p_map
+save_fig("map_locations", p_map, width = 8, height = 3.9)
+```
+
+These are the countries with the most recorded crashes. A country can have many crashes because it has a lot of air traffic or keeps good records, not because flying there is more dangerous.
+
+```{r q4-top-countries}
+top_countries <- q4_all |>
+  filter(!is.na(country), country != "World") |>
+  count(country, sort = TRUE) |>
+  mutate(pct_of_all = round(n / nrow(q4_all) * 100)) |>
+  slice_head(n = 10)
+top_countries
+write_csv(top_countries, here("output", "tables", "q4_top10_countries.csv"))
+```
+
+### 4. Severity by terrain, examined from several angles
+
+#### 4a. Summary table
+
+```{r q4-terrain-summary}
+terrain_tbl <- q4 |>
+  filter(!is.na(site)) |>
+  group_by(site) |>
+  summarise(n = n(),
+            pct_no_survivors  = round(mean(all_killed) * 100),
+            mean_share_killed = round(mean(fatality_prop), 2))
+terrain_tbl
+write_csv(terrain_tbl, here("output", "tables", "q4_terrain_summary.csv"))
+```
+
+#### 4b. Angle 1 (bar chart): % of crashes with no survivors, by terrain
+
+A helper for the horizontal bar charts (terrain and region):
+category labels include n, values are printed at the end of each bar.
+
+```{r q4-terrain-bar, fig.width = 6, fig.height = 3.75}
+pct_bar <- function(df, label_col, fill, y_title) {
+  df |>
+    mutate(lab = paste0(.data[[label_col]], " (n=", scales::comma(n), ")")) |>
+    ggplot(aes(pct_no_survivors, reorder(lab, pct_no_survivors))) +
+    geom_col(fill = fill, width = 0.69) +
+    geom_text(aes(label = paste0(pct_no_survivors, "%")), hjust = -0.25,
+              size = label_size, colour = navy, family = slide_font) +
+    scale_x_continuous(limits = c(0, 100), breaks = seq(0, 100, 25),
+                       labels = function(x) paste0(x, "%"),
+                       expand = expansion(mult = c(0, 0.02))) +
+    labs(x = "% of crashes with no survivors", y = y_title,
+         title = "% of crashes with no survivors") +
+    theme(panel.grid.major.y = element_blank())
+}
+
+p_terrain <- pct_bar(terrain_tbl, "site", blue, "Crash site")
+p_terrain
+save_fig("terrain_bar", p_terrain, width = 6, height = 3.75)
+```
+
+#### 4c. Angle 2 (100% stacked bar): the full outcome mix, not just one number
+
+```{r q4-terrain-stacked, fig.width = 7, fig.height = 4.5}
+p_terrain_mix <- q4 |>
+  filter(!is.na(site)) |>
+  mutate(outcome = factor(outcome,
+                          levels = c("No fatalities", "Some survivors",
+                                     "No survivors"))) |>
+  ggplot(aes(x = site, fill = outcome)) +
+  geom_bar(position = "fill") +
+  scale_y_continuous(labels = scales::percent) +
+  scale_fill_manual(values = c("No fatalities"  = teal,
+                               "Some survivors" = blue,
+                               "No survivors"   = navy)) +
+  labs(x = "Crash site", y = "Share of crashes", fill = "Outcome",
+       title = "Crash outcome by terrain")
+p_terrain_mix
+save_fig("terrain_stacked", p_terrain_mix)
+```
+
+#### 4d. Angle 3 (faceted histogram): shape of the share killed
+
+The share of occupants killed is mostly 0 or 1 (either nobody or everybody on board died), so using a mean would be quite misleading. The histograms show how the share of people killed is spread out, with one panel for each type of terrain.
+
+```{r q4-terrain-histogram, fig.width = 7, fig.height = 4.5}
+p_terrain_hist <- q4 |>
+  filter(!is.na(site)) |>
+  ggplot(aes(fatality_prop)) +
+  geom_histogram(binwidth = 0.1, boundary = 0, fill = blue) +
+  facet_wrap(~ site, scales = "free_y") +
+  scale_x_continuous(labels = scales::percent) +
+  labs(x = "Share of occupants killed", y = "Crashes",
+       title = "Distribution of the share of occupants killed, by terrain")
+p_terrain_hist
+save_fig("terrain_histogram", p_terrain_hist)
+```
+
+#### 4e. Chi-square test and Cramér's V
+
+With about 23,000 crashes, even small differences come out as statistically significant. So besides the p-value, the percentages and Cramer's V are reported to show how strong the link actually is (0 = no association, 1 = perfect association).
+
+```{r q4-terrain-chisq}
+cramers_v <- function(tab) {
+  chi <- suppressWarnings(chisq.test(tab, correct = FALSE))
+  as.numeric(sqrt(chi$statistic / (sum(tab) * (min(dim(tab)) - 1))))
+}
+
+tab_site <- table(q4$site, q4$all_killed)
+chisq.test(tab_site)
+cramers_v(tab_site)
+```
+
+### 5. Severity by region
+
+```{r q4-region-summary}
+region_tbl <- q4_region |>
+  group_by(region_q4) |>
+  summarise(n = n(),
+            pct_no_survivors  = round(mean(all_killed) * 100),
+            mean_share_killed = round(mean(fatality_prop), 2))
+region_tbl
+write_csv(region_tbl, here("output", "tables", "q4_region_summary.csv"))
+```
+
+Bar chart in the same design as the terrain chart, so the two can be compared.
+"Open ocean (World)" is really a terrain group rather than a continent.
+Antarctica (30 crashes) is left out. Russia & CIS and Middle East have no
+usable rows.
+
+```{r q4-region-bar, fig.width = 6, fig.height = 3.75}
+p_region <- pct_bar(region_tbl, "region_q4", teal, "Region")
+p_region
+save_fig("region_bar", p_region, width = 6, height = 3.75)
+```
+
+Chi-square for region, excluding the ocean group so this compares continents only.
+
+```{r q4-region-chisq}
+q4_cont <- q4_region |> filter(region_q4 != "Open ocean (World)")
+tab_region <- table(q4_cont$region_q4, q4_cont$all_killed)
+chisq.test(tab_region)
+cramers_v(tab_region)   # compare with the terrain value above
+```
+
+### 6. Terrain and region together (heatmap)
+
+Does the terrain ranking hold inside every region? If the color changes mostly
+from row to row (terrain) and little from column to column (region), terrain
+matters more than continent. n is printed so small cells are visible; cells
+with fewer than 20 crashes are left blank.
+
+```{r q4-heatmap, fig.width = 8, fig.height = 4.5}
+p_heat <- q4_cont |>
+  filter(!is.na(site)) |>
+  group_by(region_q4, site) |>
+  summarise(pct = mean(all_killed) * 100, n = n(), .groups = "drop") |>
+  filter(n >= 20) |>
+  ggplot(aes(region_q4, site, fill = pct)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = paste0(round(pct), "%\nn=", n),
+                colour = pct >= 55), size = 2.6, family = slide_font, show.legend = FALSE) +
+  scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = navy)) +
+  scale_fill_gradient(low = "#E8F5FF", high = navy, limits = c(0, 100),
+                      name = "% no\nsurvivors") +
+  labs(x = "Region", y = "Crash site",
+       title = "Crashes with no survivors, by terrain and region",
+       caption = "Cells with fewer than 20 crashes left blank.") +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1),
+        panel.grid = element_blank())
+p_heat
+save_fig("terrain_region_heatmap", p_heat, width = 8, height = 4.5)
+```
+
+### 7. Logistic model: terrain and region with era and flight type held constant
+
+The model is built the same way as in Q1 and Q2, so the results can be compared across sections. Each group is compared with a baseline: crashes near an airport, in North America, from 1918–1949, on scheduled passenger flights.
+
+```{r q4-model}
+q4_model <- q4_cont |>
+  filter(!is.na(site), !is.na(flight_category)) |>
+  mutate(site      = relevel(factor(site), ref = "Near airport"),
+         region_q4 = relevel(factor(region_q4), ref = "North America"),
+         flight_category = relevel(factor(flight_category),
+                                   ref = "Scheduled passenger"))
+
+m4 <- glm(all_killed ~ site + region_q4 + era + flight_category,
+          data = q4_model, family = binomial)
+
+nobs(m4)   # rows used; report this number
+
+or_tbl <- tidy(m4, exponentiate = TRUE, conf.int = TRUE) |>
+  filter(term != "(Intercept)") |>
+  mutate(across(c(estimate, conf.low, conf.high), ~ round(.x, 2)),
+         p.value = signif(p.value, 2))
+or_tbl
+write_csv(or_tbl, here("output", "tables", "q4_model_odds_ratios.csv"))
+
+# Which block of variables adds most to the model? (likelihood ratio test:
+# a bigger LRT value means removing that variable makes the fit worse)
+m4_drop <- drop1(m4, test = "Chisq")
+m4_drop
+```
+
+This plot shows how much more or less likely it was that nobody survived in each terrain and region, compared with crashes near an airport and in North America. Each dot is the odds ratio and the line shows its 95% confidence interval. The dashed line at 1 means no difference: an odds ratio of 2 means twice the odds that nobody survived. This is a detailed plot for this report, below is the simplified version that I am referencing in the slides.
+
+```{r q4-or-plot, fig.width = 7, fig.height = 5}
+p_or <- or_tbl |>
+  filter(str_detect(term, "^site|^region_q4")) |>
+  mutate(group = if_else(str_detect(term, "^site"),
+                         "Terrain (vs. near airport)",
+                         "Region (vs. North America)"),
+         label = str_remove(term, "^site|^region_q4")) |>
+  ggplot(aes(estimate, reorder(label, estimate))) +
+  geom_vline(xintercept = 1, linetype = "dashed", colour = "grey50") +
+  geom_errorbar(aes(xmin = conf.low, xmax = conf.high), width = 0.2, orientation = "y") +
+  geom_point(size = 2, colour = navy) +
+  scale_x_log10() +
+  facet_wrap(~ group, ncol = 1, scales = "free_y") +
+  labs(x = "Odds ratio for no survivors (log scale, 95% CI)", y = NULL,
+       title = "Terrain and region, with era and flight type held constant")
+p_or
+save_fig("model_odds_ratios_ci", p_or, width = 7, height = 5)
+```
+
+Slide version: terrain odds ratios as bars.
+
+```{r q4-or-bar, fig.width = 5.9, fig.height = 3.75}
+p_or_bar <- or_tbl |>
+  filter(str_detect(term, "^site")) |>
+  mutate(label = str_remove(term, "^site")) |>
+  ggplot(aes(estimate, reorder(label, estimate))) +
+  geom_col(fill = navy, width = 0.69) +
+  geom_text(aes(label = paste0(format(round(estimate, 1), nsmall = 1), "x")),
+            hjust = -0.25, size = label_size, colour = navy, family = slide_font) +
+  scale_x_continuous(limits = c(0, 10), breaks = seq(0, 10, 2),
+                     labels = function(x) paste0(x, "x"),
+                     expand = expansion(mult = c(0, 0.02))) +
+  labs(x = "Odds ratio (1x = same odds as near airport)", y = "Crash site",
+       title = "Odds of no survivors vs. near airport") +
+  theme(panel.grid.major.y = element_blank())
+p_or_bar
+save_fig("model_odds_ratios", p_or_bar, width = 5.9, height = 3.75)
+```
+
+### 8. Link to the main question
+
+Did the terrain mix change over time, and did severity change within each
+terrain? Decades 1920s-2010s, as in the other sections.
+
+```{r q4-link-data}
+q4_t <- q4 |> filter(!is.na(site), decade >= 1920, decade <= 2010)
+```
+
+#### 8a. Crash-site mix by decade (100% stacked bar)
+
+Three groups, as on the slide: near airport, mountains, everything else.
+
+```{r q4-mix, fig.width = 4.65, fig.height = 3.6}
+p_mix <- q4_t |>
+  mutate(site3 = case_when(site == "Near airport" ~ "Near airport",
+                           site == "Mountains"    ~ "Mountains",
+                           TRUE                   ~ "Other terrain"),
+         site3 = factor(site3, levels = c("Mountains", "Other terrain", "Near airport"))) |>
+  ggplot(aes(factor(decade), fill = site3)) +
+  geom_bar(position = "fill", width = 0.77) +
+  scale_x_discrete(labels = function(x) paste0(x, "s")) +
+  scale_y_continuous(labels = scales::percent, breaks = seq(0, 1, 0.1),
+                     expand = expansion(mult = c(0, 0.01))) +
+  scale_fill_manual(values = c("Near airport" = blue, "Other terrain" = light,
+                               "Mountains" = navy),
+                    breaks = c("Near airport", "Other terrain", "Mountains")) +
+  labs(x = "Decade", y = "Share of crashes", fill = NULL,
+       title = "Where crashes happened") +
+  theme(panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(size = 8))
+p_mix
+save_fig("site_mix_by_decade", p_mix, width = 4.65, height = 3.6)
+
+# Share of each crash site by decade (numbers behind p_mix; used on the slides)
+site_mix_tbl <- q4_t |>
+  count(decade, site) |>
+  group_by(decade) |>
+  mutate(pct = round(n / sum(n) * 100)) |>
+  ungroup()
+site_mix_tbl |> filter(site == "Near airport")   # 30% in the 1940s, 58% in the 2010s
+write_csv(site_mix_tbl, here("output", "tables", "q4_site_mix_by_decade.csv"))
+```
+
+#### 8b. % no survivors within each terrain, by decade (line chart)
+
+If the mix in 8a changes while these lines stay flat, the overall change comes
+from where crashes happen, not from crashes in the same terrain becoming more
+survivable. Points with fewer than 30 crashes are dropped.
+
+```{r q4-trend, fig.width = 7, fig.height = 4.5}
+site_trend <- q4_t |>
+  group_by(decade, site) |>
+  summarise(pct = mean(all_killed) * 100, n = n(), .groups = "drop") |>
+  filter(n >= 30)
+write_csv(site_trend, here("output", "tables", "q4_site_trend_by_decade.csv"))
+
+p_trend <- ggplot(site_trend, aes(decade, pct, colour = site)) +
+  geom_line() +
+  geom_point() +
+  scale_colour_manual(values = c("Near airport" = blue, "Plain/valley" = "#A5A284",
+                                 "Water" = teal, "Desert" = "#D6B25E",
+                                 "City" = "#B23A48", "Mountains" = navy)) +
+  scale_x_continuous(breaks = seq(1920, 2010, 10)) +
+  scale_y_continuous(limits = c(0, 100)) +
+  labs(x = "Decade", y = "% of crashes with no survivors", colour = "Crash site",
+       title = "Crashes with no survivors within each terrain, by decade",
+       caption = "Points based on fewer than 30 crashes left out.")
+p_trend
+save_fig("site_trend_by_decade", p_trend)
+```
+
+#### 8c. Hold the terrain mix fixed
+
+Recompute each decade's % no survivors as if every decade had the 1950s terrain
+mix (a weighted average, not a model). If the adjusted line falls less than the
+actual line, part of the drop comes from the shift in where crashes happen.
+
+```{r q4-adjusted, fig.width = 4.5, fig.height = 3.6}
+mix_1950 <- q4_t |>
+  filter(decade == 1950) |>
+  count(site) |>
+  mutate(w = n / sum(n)) |>
+  select(site, w)
+
+adjusted <- q4_t |>
+  filter(decade >= 1950) |>
+  group_by(decade, site) |>
+  summarise(rate = mean(all_killed), .groups = "drop") |>
+  inner_join(mix_1950, by = "site") |>
+  group_by(decade) |>
+  summarise(pct = sum(rate * w) * 100) |>
+  mutate(series = "1950s terrain mix held fixed")
+
+actual <- q4_t |>
+  filter(decade >= 1950) |>
+  group_by(decade) |>
+  summarise(pct = mean(all_killed) * 100) |>
+  mutate(series = "Actual")
+
+mix_compare <- bind_rows(actual, adjusted) |> mutate(pct = round(pct))
+mix_compare |> pivot_wider(names_from = series, values_from = pct)
+write_csv(mix_compare, here("output", "tables", "q4_mix_adjusted.csv"))
+
+p_adjusted <- mix_compare |>
+  mutate(series = factor(series, levels = c("Actual", "1950s terrain mix held fixed"))) |>
+  ggplot(aes(decade, pct, colour = series)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  scale_colour_manual(values = c("Actual" = navy, "1950s terrain mix held fixed" = blue)) +
+  scale_x_continuous(breaks = seq(1950, 2010, 10), labels = function(x) paste0(x, "s")) +
+  scale_y_continuous(limits = c(35, 60), breaks = seq(35, 60, 5),
+                     labels = function(x) paste0(x, "%")) +
+  labs(x = "Decade", y = "% of crashes with no survivors", colour = NULL,
+       title = "% of crashes with no survivors") +
+  theme(axis.text.x = element_text(size = 8)) +
+  guides(colour = guide_legend(ncol = 1))
+p_adjusted
+save_fig("mix_adjusted", p_adjusted, width = 4.5, height = 3.6)
+```
+
+### 9. Interpretation
+
+```{r q4-interp-numbers, include = FALSE}
+# Short names for the numbers used in the text below
+t_pct  <- function(s) terrain_tbl$pct_no_survivors[terrain_tbl$site == s]
+r_pct  <- function(r) region_tbl$pct_no_survivors[region_tbl$region_q4 == r]
+or_val <- function(term, col = "estimate") or_tbl[[col]][or_tbl$term == term]
+mix    <- function(d, s) site_mix_tbl$pct[site_mix_tbl$decade == d & site_mix_tbl$site == s]
+trend  <- function(d, s) round(site_trend$pct[site_trend$decade == d & site_trend$site == s])
+adj    <- function(d, ser) mix_compare$pct[mix_compare$decade == d & mix_compare$series == ser]
+cont   <- region_tbl |> filter(region_q4 != "Open ocean (World)")
+```
+
+**Where crashes are recorded:** Recorded crashes mostly cluster in North America and
+Europe, where the United States alone accounts for
+`r top_countries$pct_of_all[1]`% of all crashes. This reflects how much flying
+happened there and how complete the records are, not how risky flying in/over a specific country/continent is.
+Coordinates are available for `r min(coverage_era$pct_with_coords)`-`r max(coverage_era$pct_with_coords)`%
+of crashes depending on the era, and coverage differs more between regions, so
+the map shows the overall pattern but under represents some areas.
+
+**Terrain is strongly associated with severity:** Crashes near an airport were
+the least likely to leave no survivors (`r t_pct("Near airport")`%), and crashes
+in mountains the most likely (`r t_pct("Mountains")`%), with city
+(`r t_pct("City")`%), plain/valley (`r t_pct("Plain/valley")`%), water
+(`r t_pct("Water")`%) and desert (`r t_pct("Desert")`%) in between. The stacked
+bars and histograms show the same ranking: the spike at 100% killed is tallest
+for mountain crashes. Cramer's V for terrain is
+`r round(cramers_v(tab_site), 2)`, a moderate association.
+
+**Region matters much less:** Across continents, the share of crashes with no
+survivors ranges only from `r min(cont$pct_no_survivors)`% to
+`r max(cont$pct_no_survivors)`%, and Cramer's V is
+`r round(cramers_v(tab_region), 2)`. The open ocean group stands out
+(`r r_pct("Open ocean (World)")`%), which fits it being a terrain group rather
+than a continent. The heatmap shows color changing mostly from row to row
+(terrain) and little from column to column (region).
+
+**The terrain effect holds with other factors held constant:** In the logistic
+model, mountain crashes had `r or_val("siteMountains")` times the odds of no
+survivors compared with crashes near an airport (95% CI
+`r or_val("siteMountains", "conf.low")`-`r or_val("siteMountains", "conf.high")`),
+with region, era and flight type held constant. Removing terrain from the model
+worsens the fit far more than removing region (likelihood ratio statistic
+`r round(m4_drop["site", "LRT"])` vs. `r round(m4_drop["region_q4", "LRT"])`).
+
+**Link to the main question:** The terrain mix changed over time as crashes near airports
+rose from `r mix(1940, "Near airport")`% of crashes in the 1940s to
+`r mix(2010, "Near airport")`% in the 2010s, while mountain crashes fell from
+`r mix(1940, "Mountains")`% to `r mix(2010, "Mountains")`%. Within terrains,
+mountain crashes stayed about as deadly over time
+(`r trend(1950, "Mountains")`% in the 1950s, `r trend(2010, "Mountains")`% in the
+2010s), and crashes near airports became slightly more survivable
+(`r trend(1950, "Near airport")`% to `r trend(2010, "Near airport")`%). With the
+1950s terrain mix held fixed, the 2010s would have had about
+`r adj(2010, "1950s terrain mix held fixed")`% of crashes with no survivors
+instead of the actual `r adj(2010, "Actual")`%, the same level as in the 1950s
+(`r adj(1950, "Actual")`%). So the drop since the 1950s is consistent with a
+shift in where crashes happen. Nowadays, more crashes occur near airports, where people are more
+likely to survive. With the terrain mix held fixed, the share of crashes with no survivors first rose to `r adj(1980, "1950s terrain mix held fixed")`% in the 1980s and then fell back to `r adj(2010, "1950s terrain mix held fixed")`% in the 2010s. So since the 1980s, crashes have also become more survivable within the same terrain, not only because more of them happen near airports. This matches Q1: landing
+crashes are mostly near airports, so the two results partly describe the same
+shift.
+
+**Limits:** There are a few things limiting the results of this section. First of all, the results describe crashes, not the amount of crashes in relation to flights taken. Secondly, coordinates are
+approximate and missing for part of the data. Lastly, Russia & CIS, the Middle East and
+Antarctica could not be compared because they have too few usable rows.
+
+# Conclusion
+
+```{r conclusion, echo = FALSE, results = "asis"}
+# The conclusion lives in its own file, R/conclusion.Rmd, so it can also be
+# knit on its own. Its YAML header is dropped here so it does not replace the
+# report's title, and it runs in its own environment so it does not overwrite
+# objects from the sections above.
+concl <- readLines(here("R", "conclusion.Rmd"))
+yaml_end <- which(concl == "---")[2]
+cat(knitr::knit_child(text = concl[-(1:yaml_end)], quiet = TRUE,
+                      envir = new.env()), sep = "\n")
+```
+
+# Author contributions
+
+Brian Fischer and Naomi Woerner wrote the cleaning script and defined the shared
+variables used by all four questions. Naomi Woerner produced the overall trend
+figure and analyzed crash location and severity by region and terrain (Q4).
+Brian Fischer analyzed flight phase and crash severity (Q1). Sydney Rich
+analyzed aircraft age and crash severity (Q2). Shane McCarthy analyzed changes
+in recorded crash causes over time (Q3). Each author wrote the code and report
+for their own question in a separate R Markdown file, combined here.
